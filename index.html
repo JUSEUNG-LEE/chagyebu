@@ -145,6 +145,10 @@ form[data-t=odo] .t-money{display:none}
 .odoBtn{background:none;border:0;padding:2px 0}
 .photos{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}.photos figure{margin:0}.photos figcaption{font-size:13px;color:var(--mute);text-align:center}
 .hide{display:none!important}
+.crop{position:fixed;inset:0;background:#111;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;z-index:16;padding:12px;color:#fff}
+.crop.on{display:flex}.crop b{font-size:18px;text-align:center;line-height:1.4}
+.crop canvas{touch-action:none;border-radius:8px;max-width:100%}
+.crop .two{width:100%;max-width:520px}.crop .btn{color:var(--ink)}.crop .btn.pri{color:#fff}.crop #cropX{background:transparent;color:#fff;border:1px solid #888;min-height:48px;border-radius:12px;font-size:16px}
 .upd{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--card);border-left:4px solid var(--s1);padding:10px 12px;margin:12px 0;font-size:15px;font-weight:500;border-radius:6px}
 .vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0 0 0 0);pointer-events:none}
 .lbtn{display:flex;align-items:center;justify-content:center;cursor:pointer}
@@ -253,6 +257,12 @@ form[data-t=odo] .t-money{display:none}
   <button type="button" class="ghost wide" id="pkX">취소</button>
 </div></div>
 
+<div class="crop" id="crop" role="dialog" aria-modal="true" aria-labelledby="cropT">
+  <b id="cropT"></b>
+  <canvas id="cropCv"></canvas>
+  <div class="two"><button type="button" class="btn" id="cropBack">처음부터</button><button type="button" class="btn pri" id="cropGo" disabled>이 부분 읽기</button></div>
+  <button type="button" class="ghost wide" id="cropX">직접 입력하기</button>
+</div>
 <div class="sheet" id="sheet"><div class="pan" id="pan"></div></div>
 <div class="toast" id="toast"></div>
 
@@ -465,7 +475,7 @@ function openForm(r,blob){
   pan.innerHTML=`<form id="frm" data-t="${esc(t)}" novalidate>
   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3>${r?.id?'기록 수정':'새 기록'}</h3><button type="button" class="btn" id="xClose">닫기</button></div>
   <div class="photos hide" id="photos"></div>
-  <div class="ai hide" id="aiBox"><span id="aiMsg"></span><button type="button" class="btn" id="aiStop" style="min-height:36px">중지</button></div>
+  <div class="ai hide" id="aiBox"><span id="aiMsg"></span><button type="button" class="btn" id="aiStop" style="min-height:36px">중지</button><button type="button" class="btn hide" id="aiFix" style="min-height:36px;white-space:nowrap">숫자 위치 고르기</button></div>
   <label class="f"><span>종류</span><div class="seg" id="segT">${Object.entries(TYPES).map(([k,n])=>`<button type="button" data-t="${k}" class="${k===t?'on':''}">${n}</button>`).join('')}</div></label>
   <div class="grid2">  <label class="f"><span>날짜</span><input class="in" type="date" id="f_date" value="${esc(cur.date||today())}" required></label>
   <label class="f"><span id="vLbl">거래처명</span><input class="in" lang="ko" inputmode="text" autocapitalize="off" autocorrect="off" spellcheck="false" id="f_vendor" placeholder="예: OO주유소, OO카센터" value="${esc(cur.vendor||'')}" autocomplete="off"></label></div>
@@ -553,7 +563,7 @@ function applyAI(j){
   return (j.note?String(j.note).slice(0,160)+' ':'')+(miss.length?miss.join(', ')+'을(를) 확인해 주세요.':'');
 }
 const AIERR={cancelled:'자동 인식을 중지했습니다. 직접 입력해 주세요.',ocr_load:'글자 읽기 도구를 받지 못했습니다. 처음 한 번은 인터넷(와이파이)이 필요합니다. 지금은 직접 입력해 주세요.'};
-function aiStart(text){const box=$('#aiBox');box.classList.remove('hide');box.classList.add('busy');$('#aiMsg').textContent=text;aiCtl=new AbortController();const st=$('#aiStop');st.classList.remove('hide');st.onclick=()=>aiCtl.abort();return aiCtl.signal}
+function aiStart(text){$('#aiFix')?.classList.add('hide');const box=$('#aiBox');box.classList.remove('hide');box.classList.add('busy');$('#aiMsg').textContent=text;aiCtl=new AbortController();const st=$('#aiStop');st.classList.remove('hide');st.onclick=()=>aiCtl.abort();return aiCtl.signal}
 function aiEnd(text){$('#aiBox').classList.remove('busy');$('#aiStop').classList.add('hide');$('#aiMsg').textContent=text}
 function aiFail(e){aiEnd(AIERR[e?.code]||'사진을 읽지 못했습니다. 직접 입력해 주세요.')}
 const needsReceipt=()=>!pBlob&&!cur?.photo;
@@ -572,22 +582,76 @@ async function readReceipt(blob){
   catch(e){if($('#frm'))aiFail(e);return false}
 }
 /* 계기판 사진에서 주행거리만 읽어 지금 열린 기록에 넣기 */
-async function readOdo(blob){
-  oBlob=blob;showPhotos();
-  try{const txt=await ocrText(blob,aiStart('계기판 숫자를 읽는 중입니다… (10~30초)'));
+let odoSrc=null;
+const lastOdo=()=>cRecs().filter(r=>r.id!==cur?.id&&+r.odo>0).reduce((m,r)=>Math.max(m,+r.odo),0);
+function showOdo(o,last){
+  if(o){$('#f_odo').value=fmtN(o);fuelInfo();aiEnd('주행거리를 읽었습니다: '+num(o)+'km. 계기판과 맞는지 꼭 확인해 주세요.');
+    $('#fHint').textContent=last&&o<last?'읽은 값('+num(o)+'km)이 이전 기록('+num(last)+'km)보다 작습니다. 총 주행거리(ODO)가 맞는지 확인해 주세요.':''}
+  else aiEnd('주행거리를 읽지 못했습니다. 직접 입력하거나 [숫자 위치 고르기]를 눌러 주세요.');
+  if(odoSrc)$('#aiFix').classList.remove('hide');
+}
+/* 계기판 사진에서 주행거리 읽기: LCD 숫자 계산 + 글자 읽기 */
+async function readOdo(blob,file){
+  oBlob=blob;showPhotos();const last=lastOdo();
+  odoSrc=null;try{odoSrc=await createImageBitmap(file||blob)}catch(e){}
+  try{const sig=aiStart('계기판 숫자를 읽는 중입니다… (10~30초)');
+    let lcd=[];if(odoSrc){try{lcd=await lcdNumbers(odoSrc)}catch(e){}}
+    if(sig.aborted)throw{code:'cancelled'};
+    const txt=await ocrText(blob,sig);
     if(!$('#frm'))return false;
-    const last=cRecs().filter(r=>r.id!==cur?.id&&+r.odo>0).reduce((m,r)=>Math.max(m,+r.odo),0);
-    const o=parseOdo(txt,last);
-    if(o){$('#f_odo').value=fmtN(o);fuelInfo();aiEnd('주행거리를 읽었습니다: '+num(o)+'km. 계기판과 맞는지 꼭 확인해 주세요.');
-      if(last&&o<last)$('#fHint').textContent='읽은 값('+num(o)+'km)이 이전 기록('+num(last)+'km)보다 작습니다. 누적 정보 박스 위 왼쪽 km 값인지 확인해 주세요.'}
-    else aiEnd('주행거리를 읽지 못했습니다. 직접 입력해 주세요.');
+    let o=pickOdo(lcd,parseOdo(txt,last),last);
+    if(!o&&odoSrc)o=await odoByBox();
+    else showOdo(o,last);
     return !!o}
   catch(e){if($('#frm'))aiFail(e);return false}
+}
+/* 사용자가 숫자 위치를 골라 다시 읽기 */
+async function odoByBox(){
+  const last=lastOdo(),src=odoSrc;if(!src)return null;
+  const box=await openCrop(src);if(!box||!$('#frm')){showOdo(null,last);return null}
+  const sig=aiStart('고른 부분을 읽는 중입니다…');
+  try{const lcd=await lcdNumbers(src,box);let ov=null;
+    try{const w=await ocrWorker();await w.setParameters({tessedit_char_whitelist:'0123456789',tessedit_pageseg_mode:'6'});
+      const k=Math.min(4,1000/box.w),cv=document.createElement('canvas');cv.width=Math.round(box.w*k);cv.height=Math.round(box.h*k);cv.getContext('2d').drawImage(src,box.x,box.y,box.w,box.h,0,0,cv.width,cv.height);
+      const r=await w.recognize(cv);const ns=(r.data.text.match(/\d{2,7}/g)||[]).sort((a,b)=>b.length-a.length);ov=ns.length?+ns[0]:null}
+    catch(e){}finally{try{const w=await ocrP;await w?.setParameters({tessedit_char_whitelist:'',tessedit_pageseg_mode:'3'})}catch(e){}}
+    if(sig.aborted||!$('#frm'))return null;
+    const long=lcd.filter(c=>c.len>=2).sort((a,b)=>b.len-a.len||b.h-a.h);
+    let o=last>0?pickOdo(lcd,ov,last):null;
+    if(!o)o=long[0]?.v||ov||null;
+    showOdo(o,last);return o}
+  catch(e){showOdo(null,last);return null}
+}
+/* 숫자 위치 고르기 화면 */
+let cropSt=null;
+function openCrop(src){return new Promise(res=>{cropSt={src,res,box:null,view:{x:0,y:0,w:src.width,h:src.height}};$('#crop').classList.add('on');cropStep(1)})}
+function closeCrop(v){const st=cropSt;cropSt=null;$('#crop').classList.remove('on');st?.res(v)}
+function cropStep(n){cropSt.step=n;$('#cropT').textContent=n===1?'주행거리 숫자(예: 142639 km)가 있는 곳을 손가락으로 톡 눌러 주세요':'숫자가 모두 들어가게 손가락으로 네모를 그려 주세요';$('#cropGo').disabled=!cropSt.box;drawCrop()}
+function drawCrop(){const st=cropSt;if(!st)return;const cv=$('#cropCv'),v=st.view,dpr=devicePixelRatio||1;
+  const k=Math.min((Math.min(innerWidth,720)-24)/v.w,innerHeight*0.62/v.h);const W=v.w*k,H=v.h*k;st.k=k;
+  cv.style.width=W+'px';cv.style.height=H+'px';cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);
+  const x=cv.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.drawImage(st.src,v.x,v.y,v.w,v.h,0,0,W,H);
+  if(st.box){const b=st.box,bx=(b.x-v.x)*k,by=(b.y-v.y)*k,bw=b.w*k,bh=b.h*k;x.fillStyle='rgba(0,0,0,.45)';x.fillRect(0,0,W,by);x.fillRect(0,by+bh,W,H-by-bh);x.fillRect(0,by,bx,bh);x.fillRect(bx+bw,by,W-bx-bw,bh);
+    x.strokeStyle='#ffd400';x.lineWidth=3;x.strokeRect(bx,by,bw,bh)}}
+{const cv=$('#cropCv');let p0=null;
+  const pt=e=>{const r=cv.getBoundingClientRect(),v=cropSt.view;return{x:v.x+(e.clientX-r.left)/cropSt.k,y:v.y+(e.clientY-r.top)/cropSt.k,cx:e.clientX,cy:e.clientY}};
+  const mk=(a,b)=>{const s=cropSt.src,x0=Math.max(0,Math.min(a.x,b.x)),y0=Math.max(0,Math.min(a.y,b.y)),x1=Math.min(s.width,Math.max(a.x,b.x)),y1=Math.min(s.height,Math.max(a.y,b.y));return{x:x0,y:y0,w:x1-x0,h:y1-y0}};
+  cv.addEventListener('pointerdown',e=>{if(!cropSt)return;cv.setPointerCapture(e.pointerId);p0=pt(e)});
+  cv.addEventListener('pointermove',e=>{if(!p0||!cropSt)return;const p=pt(e);if(Math.hypot(p.cx-p0.cx,p.cy-p0.cy)>12){cropSt.box=mk(p0,p);drawCrop()}});
+  cv.addEventListener('pointerup',e=>{if(!p0||!cropSt)return;const p=pt(e),moved=Math.hypot(p.cx-p0.cx,p.cy-p0.cy)>12;p0=null;
+    if(moved){const b=cropSt.box;if(b&&b.w>4&&b.h>4){if(cropSt.step===1)cropStep(2);else{$('#cropGo').disabled=false;drawCrop()}}return}
+    if(cropSt.step===1){const s=cropSt.src,w=Math.min(s.width,Math.max(s.width*0.3,320)),h=Math.min(s.height,w*0.7);
+      cropSt.view={x:Math.max(0,Math.min(s.width-w,p.x-w/2)),y:Math.max(0,Math.min(s.height-h,p.y-h/2)),w,h};cropSt.box=null;cropStep(2)}});
+  $('#cropBack').onclick=()=>{if(!cropSt)return;const s=cropSt.src;cropSt.view={x:0,y:0,w:s.width,h:s.height};cropSt.box=null;cropStep(1)};
+  $('#cropGo').onclick=()=>{const b=cropSt?.box;if(b&&b.w>4&&b.h>4)closeCrop(b)};
+  $('#cropX').onclick=()=>closeCrop(null);
+  addEventListener('resize',drawCrop);
+  document.addEventListener('click',e=>{if(e.target.closest('#aiFix'))odoByBox()});
 }
 async function onPhoto(file,kind){
   if(!file)return;if(!car()){toast('차량을 먼저 등록하세요');go('car');return}
   const blob=await shrink(file);
-  if(kind==='odo'){openForm(null);await readOdo(blob);if($('#frm')&&needsReceipt())openPick('frc','이어서 주유·정비 영수증','영수증 없이 주행거리만 저장',()=>setType('odo'))}
+  if(kind==='odo'){openForm(null);await readOdo(blob,file);if($('#frm')&&needsReceipt())openPick('frc','이어서 주유·정비 영수증','영수증 없이 주행거리만 저장',()=>setType('odo'))}
   else{openForm(null,blob);await readReceipt(blob);if($('#frm')&&needsOdo())openPick('fodo','이어서 계기판 사진 (주행거리)','건너뛰기')}
 }
 const PICK={frc:['영수증 사진','fRc','fRcA'],rec:['영수증 사진','fCam','fAlbum'],odo:['계기판 사진 (주행거리)','fOdoNew','fOdoNewA'],fodo:['계기판 사진 (주행거리)','fOdo','fOdoA']};
@@ -603,7 +667,7 @@ document.addEventListener('keydown',e=>{const l=e.target.closest?.('label[role=b
 for(const id of ['#fCam','#fAlbum'])$(id).onchange=e=>{const f=e.target.files[0];e.target.value='';onPhoto(f)};
 const pf=fn=>e=>{const f=e.target.files[0];e.target.value='';if(f)fn(f)};
 $('#fOdoNew').onchange=$('#fOdoNewA').onchange=pf(f=>onPhoto(f,'odo'));
-$('#fOdo').onchange=$('#fOdoA').onchange=pf(async f=>{if(!$('#frm'))return;closePick();await readOdo(await shrink(f));if($('#frm')&&needsReceipt()&&$('#frm').dataset.t!=='odo')openPick('frc','이어서 주유·정비 영수증','건너뛰기')});
+$('#fOdo').onchange=$('#fOdoA').onchange=pf(async f=>{if(!$('#frm'))return;closePick();await readOdo(await shrink(f),f);if($('#frm')&&needsReceipt()&&$('#frm').dataset.t!=='odo')openPick('frc','이어서 주유·정비 영수증','건너뛰기')});
 $('#fRc').onchange=$('#fRcA').onchange=pf(async f=>{if(!$('#frm'))return;closePick();await readReceipt(await shrink(f));if($('#frm')&&needsOdo())openPick('fodo','이어서 계기판 사진 (주행거리)','건너뛰기')});
 $('#btnManual').onclick=()=>{if(!car()){go('car');openCar();return}openForm(null)};
 
@@ -753,6 +817,88 @@ function parseOdo(raw,last){
   const ok=c.filter(v=>v>0&&v<2000000);if(!ok.length)return null;
   if(last>0){const near=ok.filter(v=>v>=last&&v<=last+30000);if(near.length)return Math.min(...near)}
   return Math.max(...ok);
+}
+
+/* ---------- 계기판 LCD(7-세그먼트) 숫자 읽기: 휴대폰 안에서 직접 계산 ---------- */
+const SEG7MAP={'1111110':'0','0110000':'1','1101101':'2','1111001':'3','0110011':'4','1011011':'5','1011111':'6','0011111':'6','1110000':'7','1110010':'7','1111111':'8','1111011':'9','1110011':'9'};
+function otsu(g){const N=g.length,hist=new Array(256).fill(0);for(let i=0;i<N;i++)hist[g[i]]++;let sum=0;for(let i=0;i<256;i++)sum+=i*hist[i];let sB=0,wB=0,bv=0,t=128;
+  for(let i=0;i<256;i++){wB+=hist[i];if(!wB)continue;const wF=N-wB;if(!wF)break;sB+=i*hist[i];const v=wB*wF*(sB/wB-(sum-sB)/wF)**2;if(v>bv){bv=v;t=i}}return t}
+function blobs(m,w,h,keepPx){const N=w*h,lab=new Int32Array(N),out=[],st=[];let n=0;
+  for(let i=0;i<N;i++){if(!m[i]||lab[i])continue;n++;const c={area:0,x0:w,x1:0,y0:h,y1:0,edge:false,px:keepPx?[]:null};st.push(i);lab[i]=n;
+    while(st.length){const j=st.pop();if(keepPx)c.px.push(j);c.area++;const x=j%w,y=(j/w)|0;if(x===0||y===0||x===w-1||y===h-1)c.edge=true;
+      if(x<c.x0)c.x0=x;if(x>c.x1)c.x1=x;if(y<c.y0)c.y0=y;if(y>c.y1)c.y1=y;
+      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=w||yy>=h)continue;const k=yy*w+xx;if(m[k]&&!lab[k]){lab[k]=n;st.push(k)}}}
+    c.x1++;c.y1++;out.push(c)}return out}
+/* 사진 조각 하나에서 숫자 줄들을 찾는다: [{text,digits,h}] */
+function seg7(g,w,h,opt){
+  const N=w*h,t=opt?opt.t:otsu(g);let dark=0;for(let i=0;i<N;i++)if(g[i]<=t)dark++;const darkFg=opt?opt.darkFg:dark<N/2;
+  const fg=new Uint8Array(N);for(let i=0;i<N;i++)fg[i]=darkFg?(g[i]<=t?1:0):(g[i]>t?1:0);
+  for(const c of blobs(fg,w,h,true))if(c.edge||c.area>N*0.08||c.x1-c.x0>w*0.5||c.y1-c.y0>h*0.7||c.area<3)for(const j of c.px)fg[j]=0;
+  const lines=[];
+  function readLine(line){
+    const H=Math.max(...line.map(b=>b.H)),y0=Math.min(...line.map(b=>b.y0)),y1=Math.max(...line.map(b=>b.y1)),yc=(y0+y1)/2;
+    const lx0=line[0].x0,lx1=line[line.length-1].x1;let bs=0,be=-1;
+    for(let s=-0.4;s<=0.4001;s+=0.02){const off=Math.ceil(H*0.5),cols=new Uint8Array(lx1-lx0+2*off);
+      for(let y=y0;y<y1;y++)for(let x=lx0;x<lx1;x++)if(fg[y*w+x]){const xx=Math.round(x-lx0+off-s*(y-yc));if(xx>=0&&xx<cols.length)cols[xx]=1}
+      let e=0;for(let i=0;i<cols.length;i++)if(!cols[i])e++;if(e>be){be=e;bs=s}}
+    const at=(x,y)=>{const ox=Math.round(x+bs*(y-yc));return ox>=0&&ox<w&&y>=0&&y<h?fg[y*w+ox]:0};
+    const boxes=line.map(b=>{let x0=1e9,x1=-1e9,ty0=1e9,ty1=-1;for(let y=b.y0;y<b.y1;y++)for(let x=b.x0;x<b.x1;x++)if(fg[y*w+x]){const sx=x-bs*(y-yc);if(sx<x0)x0=sx;if(sx>x1)x1=sx;if(y<ty0)ty0=y;if(y>ty1)ty1=y}
+      return{x0:Math.floor(x0),x1:Math.ceil(x1)+1,y0:ty0,y1:ty1+1}});
+    const ws=boxes.map(b=>b.x1-b.x0).filter((v,i)=>v>(boxes[i].y1-boxes[i].y0)*0.35).sort((a,b)=>a-b);const Wd=ws.length?ws[ws.length>>1]:H*0.55;
+    let txt='',digits=0;
+    for(const b of boxes){const bh=b.y1-b.y0,bw=b.x1-b.x0;
+      if(bh<H*0.8){txt+='?';continue}
+      if(bw<Wd*0.45){txt+='1';digits++;continue}
+      const hit=(fx0,fx1,fy0,fy1)=>{let n=0,tot=0;for(let y=Math.round(b.y0+fy0*bh);y<Math.round(b.y0+fy1*bh);y++)for(let x=Math.round(b.x0+fx0*bw);x<Math.round(b.x0+fx1*bw);x++){tot++;n+=at(x,y)}return tot?n/tot:0};
+      const seg=[hit(.3,.7,0,.15),hit(.75,1,.15,.4),hit(.75,1,.6,.85),hit(.3,.7,.85,1),hit(0,.25,.6,.85),hit(0,.25,.15,.4),hit(.3,.7,.43,.57)].map(v=>v>0.15?1:0).join('');
+      const d=SEG7MAP[seg];if(d){txt+=d;digits++}else txt+='?'}
+    return{text:txt,digits,h:H}}
+  for(const r of [1,2,3,4,6,8]){
+    const d=new Uint8Array(N);
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){if(!fg[y*w+x])continue;for(let yy=Math.max(0,y-r);yy<=Math.min(h-1,y+r);yy++)for(let xx=Math.max(0,x-r);xx<=Math.min(w-1,x+r);xx++)d[yy*w+xx]=1}
+    const cand=blobs(d,w,h,false).map(c=>({x0:c.x0+r,x1:c.x1-r,y0:c.y0+r,y1:c.y1-r})).filter(b=>b.y1-b.y0>=8&&b.x1>b.x0)
+      .map(b=>({...b,H:b.y1-b.y0,W:b.x1-b.x0,cy:(b.y0+b.y1)/2})).filter(b=>b.H>=b.W*0.9&&b.H<=b.W*12).sort((a,b)=>a.x0-b.x0);
+    const used=new Set();
+    for(const a of cand){if(used.has(a))continue;const line=[a];used.add(a);
+      for(const b of cand){if(used.has(b)||b.x0<line[line.length-1].x0)continue;const l=line[line.length-1];
+        if(Math.abs(b.H-a.H)<a.H*0.2&&Math.abs(b.cy-l.cy)<a.H*0.25&&b.x0-l.x1<a.H*0.9){line.push(b);used.add(b)}}
+      if(line.length>=2)lines.push(readLine(line))}
+  }
+  return lines;
+}
+/* 넓은 사진에서 LCD처럼 보이는 밝은(또는 어두운) 네모 화면 찾기 */
+function findPanels(g,w,h){const N=w*h,t=otsu(g),out=[];
+  for(const [bright,tt] of [[1,t],[0,t],[1,140],[1,170],[1,200],[0,60]]){
+    const m=new Uint8Array(N);for(let i=0;i<N;i++)m[i]=bright?(g[i]>tt?1:0):(g[i]<=tt?1:0);
+    for(const c of blobs(m,w,h,false)){const bw=c.x1-c.x0,bh=c.y1-c.y0;
+      if(c.area<N*0.0015||bw<30||bh<15||bw/bh<1||bw/bh>8||c.area<bw*bh*0.4||(bw>w*0.97&&bh>h*0.97))continue;out.push(c)}}
+  return out.sort((a,b)=>b.area-a.area).slice(0,10);
+}
+function grayOf(src,sx,sy,sw,sh,dw,dh){dw=Math.max(1,Math.round(dw));dh=Math.max(1,Math.round(dh));const cv=document.createElement('canvas');cv.width=dw;cv.height=dh;const x=cv.getContext('2d',{willReadFrequently:true});
+  x.drawImage(src,sx,sy,sw,sh,0,0,dw,dh);const d=x.getImageData(0,0,dw,dh).data,g=new Uint8Array(dw*dh);for(let i=0;i<g.length;i++)g[i]=(d[i*4]*77+d[i*4+1]*150+d[i*4+2]*29)>>8;return{g,w:dw,h:dh}}
+const tick=()=>new Promise(r=>setTimeout(r,0));
+/* src(사진) 전체 또는 R 영역에서 LCD 숫자 후보 [{v,len,h}] */
+async function lcdNumbers(src,R){
+  R=R||{x:0,y:0,w:src.width,h:src.height};const lines=[];
+  let s=Math.min(1,700/Math.max(R.w,R.h));let a=grayOf(src,R.x,R.y,R.w,R.h,R.w*s,R.h*s);lines.push(...seg7(a.g,a.w,a.h));await tick();
+  s=Math.min(1,1200/Math.max(R.w,R.h));a=grayOf(src,R.x,R.y,R.w,R.h,R.w*s,R.h*s);
+  for(const p of findPanels(a.g,a.w,a.h)){const pw=(p.x1-p.x0)/s,ph=(p.y1-p.y0)/s,mx=pw*0.15,my=ph*0.3;
+    const px=Math.max(0,R.x+p.x0/s-mx),py=Math.max(0,R.y+p.y0/s-my),qw=Math.min(src.width-px,pw+2*mx),qh=Math.min(src.height-py,ph+2*my),k=Math.min(1,500/qw);
+    const b=grayOf(src,px,py,qw,qh,qw*k,qh*k);lines.push(...seg7(b.g,b.w,b.h));
+    // 화면 안쪽 밝기로만 기준을 정해 다시 읽기 (테두리 영향 줄이기)
+    const ix0=Math.round((R.x+p.x0/s-px)*k),iy0=Math.round((R.y+p.y0/s-py)*k),ix1=Math.round(ix0+pw*k),iy1=Math.round(iy0+ph*k),inner=[];
+    for(let y=Math.max(0,iy0);y<Math.min(b.h,iy1);y++)for(let x=Math.max(0,ix0);x<Math.min(b.w,ix1);x++)inner.push(b.g[y*b.w+x]);
+    if(inner.length>50){const ig=Uint8Array.from(inner),t=otsu(ig);let d=0;for(const v of ig)if(v<=t)d++;lines.push(...seg7(b.g,b.w,b.h,{t,darkFg:d<ig.length/2}))}
+    await tick()}
+  const out=[];for(const l of lines)for(const m of l.text.matchAll(/\d+/g))out.push({v:+m[0],len:m[0].length,h:l.h});
+  return out;
+}
+/* 후보 중 총 주행거리 고르기 */
+function pickOdo(lcd,ocrV,last){
+  const all=[...lcd.map(c=>c.v),...(ocrV?[ocrV]:[])].filter(v=>v>0&&v<2000000);
+  if(last>0){const near=all.filter(v=>v>=last&&v<=last+30000);if(near.length)return Math.min(...near)}
+  if(ocrV)return ocrV; // 'km'이 붙은 글자를 읽었으면 그 값 (커넥티드 디스플레이 등)
+  const long=lcd.filter(c=>c.len>=4).sort((a,b)=>b.len-a.len||b.h-a.h);return long.length?long[0].v:null;
 }
 
 /* ---------- 자동 업데이트 ---------- */
