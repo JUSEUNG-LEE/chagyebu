@@ -545,8 +545,9 @@ async function saveForm(){
   try{
     if(pBlob&&assets){try{const a=await assets.upload(pBlob);r.photo=a.id}catch(e){toast('사진은 저장하지 못했습니다')}}
     if(oBlob&&assets){try{const a=await assets.upload(oBlob);r.odoPhoto=a.id}catch(e){toast('계기판 사진은 저장하지 못했습니다')}}
-    const id=r.id||uid();delete r.id;r.updatedAt=Date.now();if(!r.createdAt)r.createdAt=Date.now();
+    const ex=r._extra;delete r._extra;const id=r.id||uid();delete r.id;r.updatedAt=Date.now();if(!r.createdAt)r.createdAt=Date.now();
     if(recCol)await recCol.doc(id).set(r);else{recs=recs.filter(x=>x.id!==id).concat({id,...r})}
+    if(r.type==='buy'&&Array.isArray(ex)&&recCol)for(const e of ex)if(e.amount>0)await recCol.doc(uid()).set({type:'buy',sub:e.sub,amount:e.amount,memo:e.memo,date:r.date,carId:r.carId,vendor:r.vendor,createdAt:Date.now(),updatedAt:Date.now()});
     if(r.type==='fixed'&&r.sub==='정기검사'){const c=car();c.nextInspect=addMo(r.date,24);saveProf()}
     closeSheet();toast('저장했습니다');render();
   }catch(e){btn.disabled=false;btn.textContent='저장';hint.textContent=e?.code==='quota_exceeded'?'저장 공간이 가득 찼습니다. 오래된 기록을 정리해 주세요.':'저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.'}
@@ -566,6 +567,7 @@ function applyAI(j){
   if(typeof j.full==='boolean')$('#f_full').checked=j.full;
   if(j.vendor){const kv=vendors().find(x=>x.vendor.replace(/\s/g,'')===String(j.vendor).replace(/\s/g,''));set('#f_vendor',kv?kv.vendor:String(j.vendor).slice(0,60))}if(j.addr&&!$('#f_addr').value.trim())set('#f_addr',String(j.addr).slice(0,80));vendSync();addrSync();if(j.memo)set('#f_memo',String(j.memo).slice(0,120));
   if(/^\d{4}-\d{2}-\d{2}$/.test(j.end||''))set('#f_end',j.end);
+  cur._extra=Array.isArray(j.extra)?j.extra:undefined;
   if(T==='maint'&&Array.isArray(j.items)&&j.items.length){$('#items').innerHTML=j.items.slice(0,15).map(i=>itemRow({key:INAME[i.key]?i.key:'etc',name:String(i.name||'').slice(0,40),cost:pnum(i.cost)})).join('')}
   const miss=[];if(T!=='odo'&&!pnum(j.amount))miss.push('금액');if(!pnum(j.odo)&&(T==='fuel'||T==='maint'||T==='odo'))miss.push('주행거리');
   fuelInfo();
@@ -578,10 +580,10 @@ function aiFail(e){aiEnd(AIERR[e?.code]||'사진을 읽지 못했습니다. 직�
 const needsReceipt=()=>!pBlob&&!cur?.photo;
 const needsOdo=()=>{const t=$('#frm')?.dataset.t;return (t==='fuel'||t==='maint')&&!pnum($('#f_odo').value)};
 /* 영수증 사진을 지금 열린 기록에 읽어 넣기 */
-async function readReceipt(blob){
+async function readReceipt(blob,file){
   pBlob=blob;showPhotos();
   const keepOdo=pnum($('#f_odo').value);
-  try{const txt=await ocrText(blob,aiStart('영수증 글자를 읽는 중입니다… (10~30초)'));
+  try{const txt=await ocrText(file||blob,aiStart('영수증 글자를 읽는 중입니다… (10~30초)'),blob);window._ocr=txt;
     if(!$('#frm'))return false;const j=parseReceipt(txt);
     if(!j.amount&&!j.date&&!j.vol){aiEnd('영수증에서 숫자를 찾지 못했습니다. 직접 입력해 주세요.');return false}
     const h=applyAI(j);
@@ -661,7 +663,7 @@ async function onPhoto(file,kind){
   if(!file)return;if(!car()){toast('차량을 먼저 등록하세요');go('car');return}
   const blob=await shrink(file);
   if(kind==='odo'){openForm(null);await readOdo(blob,file);if($('#frm')&&needsReceipt())openPick('frc','이어서 주유·정비 영수증','영수증 없이 주행거리만 저장',()=>setType('odo'))}
-  else{openForm(null,blob);await readReceipt(blob);if($('#frm')&&needsOdo())openPick('fodo','이어서 계기판 사진 (주행거리)','건너뛰기')}
+  else{openForm(null,blob);await readReceipt(blob,file);if($('#frm')&&needsOdo())openPick('fodo','이어서 계기판 사진 (주행거리)','건너뛰기')}
 }
 const PICK={frc:['영수증 사진','fRc','fRcA'],rec:['영수증 사진','fCam','fAlbum'],odo:['계기판 사진 (주행거리)','fOdoNew','fOdoNewA'],fodo:['계기판 사진 (주행거리)','fOdo','fOdoA']};
 const pick=$('#pick');const closePick=()=>{pick.classList.remove('on');pickSkip=null};
@@ -677,7 +679,7 @@ for(const id of ['#fCam','#fAlbum'])$(id).onchange=e=>{const f=e.target.files[0]
 const pf=fn=>e=>{const f=e.target.files[0];e.target.value='';if(f)fn(f)};
 $('#fOdoNew').onchange=$('#fOdoNewA').onchange=pf(f=>onPhoto(f,'odo'));
 $('#fOdo').onchange=$('#fOdoA').onchange=pf(async f=>{if(!$('#frm'))return;closePick();await readOdo(await shrink(f),f);if($('#frm')&&needsReceipt()&&$('#frm').dataset.t!=='odo')openPick('frc','이어서 주유·정비 영수증','건너뛰기')});
-$('#fRc').onchange=$('#fRcA').onchange=pf(async f=>{if(!$('#frm'))return;closePick();await readReceipt(await shrink(f));if($('#frm')&&needsOdo())openPick('fodo','이어서 계기판 사진 (주행거리)','건너뛰기')});
+$('#fRc').onchange=$('#fRcA').onchange=pf(async f=>{if(!$('#frm'))return;closePick();await readReceipt(await shrink(f),f);if($('#frm')&&needsOdo())openPick('fodo','이어서 계기판 사진 (주행거리)','건너뛰기')});
 $('#btnManual').onclick=()=>{if(!car()){go('car');openCar();return}openForm(null)};
 
 /* ---------- 차량 ---------- */
@@ -766,35 +768,117 @@ function ocrWorker(){
 }
 /* 글자가 잘 보이도록: 흑백 + 대비 늘리기 */
 async function ocrPrep(blob){
-  try{const bm=await createImageBitmap(blob);const s=Math.min(1,2000/Math.max(bm.width,bm.height));const cv=document.createElement('canvas');cv.width=Math.round(bm.width*s);cv.height=Math.round(bm.height*s);
-    const x=cv.getContext('2d');x.drawImage(bm,0,0,cv.width,cv.height);const im=x.getImageData(0,0,cv.width,cv.height),d=im.data;
+  try{const bm=await createImageBitmap(blob);
+    // 종이(밝은 부분)만 남기기: 어두운 바닥·배경은 하얗게 지우고 종이 부분만 잘라낸다
+    let R={x:0,y:0,w:bm.width,h:bm.height},bg=null,ss=1,lw=0,lh=0;
+    try{ss=Math.min(1,400/Math.max(bm.width,bm.height));const a=grayOf(bm,0,0,bm.width,bm.height,bm.width*ss,bm.height*ss),t=otsu(a.g);lw=a.w;lh=a.h;
+      const m=new Uint8Array(a.g.length);for(let i=0;i<m.length;i++)m[i]=a.g[i]>t?1:0;
+      const big=blobs(m,a.w,a.h,true).sort((p,q)=>q.area-p.area)[0];
+      if(big&&big.area>a.w*a.h*0.12&&big.area<a.w*a.h*0.92){
+        const paper=new Uint8Array(m.length);for(const j of big.px)paper[j]=1;
+        // 가장자리에서 종이가 아닌 곳을 따라가며 배경 표시 (종이 안 글자 구멍은 배경이 아님)
+        bg=new Uint8Array(m.length);const st=[];
+        for(let x=0;x<a.w;x++)for(const y of [0,a.h-1]){const j=y*a.w+x;if(!paper[j]&&!bg[j]){bg[j]=1;st.push(j)}}
+        for(let y=0;y<a.h;y++)for(const x of [0,a.w-1]){const j=y*a.w+x;if(!paper[j]&&!bg[j]){bg[j]=1;st.push(j)}}
+        while(st.length){const j=st.pop(),x=j%a.w,y=(j/a.w)|0;for(const k of [x>0?j-1:-1,x<a.w-1?j+1:-1,y>0?j-a.w:-1,y<a.h-1?j+a.w:-1])if(k>=0&&!paper[k]&&!bg[k]){bg[k]=1;st.push(k)}}
+        // 종이 테두리를 2칸 넓게
+        const bg2=bg.slice();for(let y=0;y<a.h;y++)for(let x=0;x<a.w;x++){if(!bg[y*a.w+x])for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const xx=x+dx,yy=y+dy;if(xx>=0&&yy>=0&&xx<a.w&&yy<a.h)bg2[yy*a.w+xx]=0}}
+        bg=bg2;
+        const mx=(big.x1-big.x0)*0.02,my=(big.y1-big.y0)*0.02;
+        const x0=Math.max(0,big.x0-mx)/ss,y0=Math.max(0,big.y0-my)/ss,x1=Math.min(a.w,big.x1+mx)/ss,y1=Math.min(a.h,big.y1+my)/ss;R={x:x0,y:y0,w:x1-x0,h:y1-y0}}}catch(e){bg=null}
+    const M=Math.max(R.w,R.h),s=M<2000?Math.min(2,3200/M):Math.min(1,2400/M);const cv=document.createElement('canvas');cv.width=Math.round(R.w*s);cv.height=Math.round(R.h*s);
+    const x=cv.getContext('2d');x.drawImage(bm,R.x,R.y,R.w,R.h,0,0,cv.width,cv.height);const im=x.getImageData(0,0,cv.width,cv.height),d=im.data;
+    if(bg)for(let y=0;y<cv.height;y++){const ly=Math.min(lh-1,Math.floor((R.y+y/s)*ss));for(let xx=0;xx<cv.width;xx++){const lx=Math.min(lw-1,Math.floor((R.x+xx/s)*ss));if(bg[ly*lw+lx]){const i=(y*cv.width+xx)*4;d[i]=d[i+1]=d[i+2]=255}}}
     let lo=255,hi=0;for(let i=0;i<d.length;i+=16){const g=.299*d[i]+.587*d[i+1]+.114*d[i+2];if(g<lo)lo=g;if(g>hi)hi=g}
     const k=255/Math.max(1,hi-lo);for(let i=0;i<d.length;i+=4){const g=(.299*d[i]+.587*d[i+1]+.114*d[i+2]-lo)*k;d[i]=d[i+1]=d[i+2]=g<0?0:g>255?255:g}
-    x.putImageData(im,0,0);return cv}catch(e){return blob}
+    x.putImageData(im,0,0);return cv}catch(e){return null}
 }
-async function ocrText(blob,signal){
+async function ocrText(blob,signal,alt){
   const msg=$('#aiMsg')?.textContent||'';
   ocrProg=m=>{const el=$('#aiMsg');if(!el)return;if(/load|initializ/.test(m.status)&&!LS.get('ocrReady'))el.textContent='처음 한 번 글자 읽기 도구를 받는 중입니다… '+Math.round((m.progress||0)*100)+'%';else if(m.status==='recognizing text')el.textContent=msg.replace(/….*/,'… ')+Math.round((m.progress||0)*100)+'%'};
   const stop=new Promise((_,rej)=>signal?.addEventListener('abort',()=>rej({code:'cancelled'}),{once:true}));
-  try{const w=await Promise.race([ocrWorker(),stop]);const img=await ocrPrep(blob);
-    const r=await Promise.race([w.recognize(img),stop]);return r?.data?.text||''}
+  try{const w=await Promise.race([ocrWorker(),stop]);const img=await ocrPrep(blob)||(alt&&await ocrPrep(alt))||alt||blob;
+    const r=await Promise.race([w.recognize(img,{},{text:true,blocks:true}),stop]);
+    let text=r?.data?.text||'';
+    try{text=await refocus(w,img,r.data,stop)||text}catch(e){if(e?.code==='cancelled')throw e}
+    return text}
   catch(e){if(e?.code==='cancelled'&&ocrP){const p=ocrP;ocrP=null;p.then(w=>w.terminate()).catch(()=>{})}throw e}
   finally{ocrProg=null}
+}
+/* 금액·날짜처럼 중요한 칸은 그 부분만 크게 잘라 숫자만 다시 읽기 */
+const KEYLBL=/휘\s*[발밭빌]\s*유|보\s*통|고\s*급|경\s*유|LPG|보험료|결\s*제\s*금\s*액|승\s*인\s*금\s*액|합\s*계|차\s*량\s*가\s*격|탁\s*송\s*료|할\s*인|판\s*매\s*금\s*액|단\s*가|수\s*량/;
+async function refocus(w,img,data,stop){
+  if(!(img instanceof HTMLCanvasElement)||!data?.blocks)return null;
+  const lines=[];for(const b of data.blocks)for(const p of b.paragraphs||[])for(const l of p.lines||[])lines.push(l);
+  let n=0,changed=false;
+  for(const l of lines){if(n>=8||!KEYLBL.test(l.text||''))continue;const ws=l.words||[];
+    for(let i=0;i<ws.length&&n<8;i++){if(!KEYLBL.test(ws[i].text)&&!(i+1<ws.length&&KEYLBL.test(ws[i].text+ws[i+1].text)))continue;
+      // 라벨 다음의 숫자 덩어리(다음 한글 라벨 전까지)
+      let k=i+1;while(k<ws.length&&KEYLBL.test(ws[i].text+(ws[k]?.text||''))&&!/\d/.test(ws[k].text))k++;
+      const grp=[];for(let q=k;q<ws.length;q++){const t=ws[q].text;if(/[가-힣]{2,}/.test(t)&&!/^원/.test(t))break;if(/^[:：.\-_|=、,]+$/.test(t))continue;grp.push(ws[q]);if(grp.length>=3)break}
+      if(!grp.length||!grp.some(g=>/\d/.test(g.text)))continue;
+      const x0=Math.min(...grp.map(g=>g.bbox.x0)),y0=Math.min(...grp.map(g=>g.bbox.y0)),x1=Math.max(...grp.map(g=>g.bbox.x1)),y1=Math.max(...grp.map(g=>g.bbox.y1));
+      const ph=(y1-y0)*0.25,pw=(y1-y0)*0.4,sx=Math.max(0,x0-pw),sy=Math.max(0,y0-ph),sw=Math.min(img.width-sx,x1-x0+2*pw),sh=Math.min(img.height-sy,y1-y0+2*ph);
+      const k2=Math.min(5,90/sh),cv=document.createElement('canvas');cv.width=Math.round(sw*k2);cv.height=Math.round(sh*k2);
+      const cx=cv.getContext('2d');cx.imageSmoothingQuality='high';cx.drawImage(img,sx,sy,sw,sh,0,0,cv.width,cv.height);
+      await w.setParameters({tessedit_char_whitelist:'0123456789,.',tessedit_pageseg_mode:'7'});
+      let t='';try{t=(await Promise.race([w.recognize(cv),stop])).data.text.trim()}finally{await w.setParameters({tessedit_char_whitelist:'',tessedit_pageseg_mode:'3'})}
+      n++;if(/\d/.test(t)){const orig=grp.map(g=>g.text).join(' ');const lt=l.text.replace(/\n$/,'');if(lt.includes(orig)){l.extra=lt.replace(orig,t);changed=true}}
+      i=k+grp.length-1}}
+  return changed?lines.map(l=>l.text.replace(/\n$/,'')+(l.extra?'\n'+l.extra:'')).join('\n'):null;
 }
 /* 숫자 정리: 52, 000 → 52000 / 흔한 오인식(O→0, l→1) 보정 */
 const nfix=t=>t.normalize('NFKC').replace(/(\d)[oOㅇ](?=[\d,.])/g,'$10').replace(/(\d)[lI|](?=\d)/g,'$11').replace(/(\d)\s*,\s*(\d{3})(?!\d)/g,'$1,$2');
 const wonNums=t=>{const out=[];for(const m of t.matchAll(/(?:^|[^\d.,])(\d{1,3}(?:,\d{3})+|\d{3,8})(?![\d.,]|\s*(?:L|ℓ|리터|kwh|km))/gi)){const v=+m[1].replace(/,/g,'');if(v>=100&&v<100000000)out.push(v)}return out};
-const BAD=/부\s*가|VAT|세\s*액|공\s*급|과\s*세|면\s*세|승인\s*번호|카드\s*번호|사업자|등록\s*번호|전\s*화|TEL|FAX|가맹점\s*번호|포인트|적립|잔\s*액|누적|할부|단말기|거래\s*번호|일련|POS|No\.|대표/i;
+const BAD=/취\s*소|요\s*청|선\s*승\s*인|부\s*가|VAT|세\s*액|공\s*급|과\s*세|면\s*세|승인\s*번호|카드\s*번호|사업자|등록\s*번호|전\s*화|TEL|FAX|가맹점\s*번호|포인트|적립|잔\s*액|누적|할부|단말기|거래\s*번호|일련|POS|No\.|대표/i;
 const SEP=/[\s:：.\-=*]+/;
 /* 한 줄에서 숫자 토큰: {i: 정수 해석, d: 소수 해석} */
 function toks(line){const out=[];for(const m of line.matchAll(/\d[\d,.]*\d|\d/g)){const s=m[0];const i=+s.replace(/[,.]/g,'');
   const dm=s.match(/^(\d{1,3})[.,](\d{1,3})$/);const d=dm?+(dm[1]+'.'+dm[2]):null;out.push({s,i,d,commaK:/^\d{1,3}(,\d{3})+$/.test(s)})}return out}
+/* 라벨 바로 뒤의 첫 금액 */
+function numAfter(L,re){for(const ln of L){const m=ln.match(re);if(!m)continue;const rest=ln.slice(m.index+m[0].length);
+  const t=rest.match(/^[\s:：.\-_|=、()\[\]]*(\d{1,3}(?:[,.]\d{3})+|\d{4,9})(?![\d,.]*[A-Za-z])/);if(t)return +t[1].replace(/[,.]/g,'')}return null}
+const ymdS=(y,m,d)=>{y=+y;m=+m;d=+d;return y>2000&&m>=1&&m<=12&&d>=1&&d<=31?y+'-'+pad(m)+'-'+pad(d):null};
+const INSURERS=[['DB손해보험',/DB\s*손|디비손|프로미/],['삼성화재',/삼성\s*화재|애니카/],['현대해상',/현대\s*해상|하이카/],['KB손해보험',/KB\s*손/],['메리츠화재',/메리츠/],['한화손해보험',/한화\s*손/],['롯데손해보험',/롯데\s*손/],['흥국화재',/흥국/],['MG손해보험',/MG\s*손/],['AXA손해보험',/AXA|악사/],['캐롯손해보험',/캐롯/],['하나손해보험',/하나\s*손/],['NH농협손해보험',/농협\s*손|NH\s*손/]];
+function parseInsurance(L,all,j){
+  j.type='fixed';j.sub='보험';
+  const cnt={};for(const m of all.matchAll(/(20\d{2})[.\-\/](\d{1,2})[.\-\/](\d{1,2})\s*~\s*(20\d{2})[.\-\/](\d{1,2})[.\-\/](\d{1,2})/g)){const k=ymdS(m[1],m[2],m[3])+'|'+ymdS(m[4],m[5],m[6]);if(!k.includes('null'))cnt[k]=(cnt[k]||0)+1}
+  let per=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0]?.[0];
+  if(!per){const m=all.match(/(20\d{2})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일?\s*~\s*(20\d{2})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})/);if(m)per=ymdS(m[1],m[2],m[3])+'|'+ymdS(m[4],m[5],m[6])}
+  if(per&&!per.includes('null')){[j.date,j.end]=per.split('|')}
+  j.amount=numAfter(L,/합\s*계\s*보\s*험\s*료|총\s*보\s*험\s*료|납\s*입\s*보\s*험\s*료|보\s*험\s*료\s*합\s*계|보\s*험\s*료/);
+  for(const [n,re] of INSURERS)if(re.test(all)){j.vendor=n;break}
+  j.memo='자동차보험'+(j.date&&j.end?' '+j.date+' ~ '+j.end:'');
+  j.note='보험증명서에서 읽은 값입니다. 보험료와 기간이 맞는지 꼭 확인해 주세요.';
+  return j;
+}
+function parseBuy(L,all,j){
+  j.type='buy';j.sub='차량가격';
+  const price=numAfter(L,/차\s*량\s*가\s*격|차\s*량\s*가/),disc=numAfter(L,/매\s*출\s*할\s*인|할\s*인\s*금\s*액|할\s*인/),deliv=numAfter(L,/탁\s*송\s*료/);
+  const cl=L.find(x=>/계\s*약\s*일/.test(x));let m=cl&&cl.replace(/.*계\s*약\s*일/,'').match(/(20\d{2})[.\-\/년\s]*(\d{2})[.\-\/월\s]*(\d{2})/);
+  if(m)j.date=ymdS(m[1],m[2],m[3]);
+  if(!j.date){m=all.match(/(20\d{2})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일/);if(m)j.date=ymdS(m[1],m[2],m[3])}
+  if(j.date&&j.date>today())j.date=null;
+  if(price)j.amount=price-(disc&&disc<price?disc:0);
+  const ml=L.find(x=>/차\s*종/.test(x));const model=ml?ml.replace(/.*?차\s*종\S*\s*/,'').split(' ').slice(0,3).join(' '):'';
+  const sl=L.find(x=>/매\s*도\s*인/.test(x))||'';const BR=[['현대자동차',/현대\s*자동차|HYUNDAI/i],['기아',/기아/],['제네시스',/제네시스/],['르노코리아',/르노/],['KG모빌리티',/KG\s*모빌|쌍용/],['한국GM',/쉐보레|한국\s*GM|GM\s*코리아/],['BMW',/BMW/],['메르세데스-벤츠',/벤츠|Benz/i],['테슬라',/테슬라|Tesla/i]];
+  for(const [n,re] of BR)if(re.test(sl)||re.test(all)){j.vendor=n;break}
+  const bits=[];if(model)bits.push('차종: '+model);if(price)bits.push('차량가격 '+price.toLocaleString('ko-KR')+'원'+(disc?' - 할인 '+disc.toLocaleString('ko-KR')+'원':''));
+  j.memo=bits.join(', ').slice(0,120);
+  if(deliv)j.extra=[{sub:'탁송·기타',amount:deliv,memo:'탁송료'}];
+  j.note='계약서에서 읽은 값입니다. 금액은 차량가격에서 할인을 뺀 값입니다. 꼭 확인해 주세요.'+(deliv?' 저장하면 탁송료 '+deliv.toLocaleString('ko-KR')+'원도 [탁송·기타]로 함께 저장됩니다.':'');
+  return j;
+}
 function parseReceipt(raw){
   const t=nfix(raw||''),L=t.split(/\n/).map(x=>x.replace(/\s+/g,' ').trim()).filter(x=>x.length>1),all=L.join(' ');
   const j={type:null,sub:null,date:null,amount:null,vol:null,price:null,full:null,vendor:null,addr:null,memo:null,note:null};
+  if(/보험/.test(all)&&/가입\s*증명|보험\s*기간|보험료|증권\s*번호/.test(all))return parseInsurance(L,all,j);
+  if(/매매\s*계약|차\s*량\s*가\s*격|매\s*도\s*인/.test(all))return parseBuy(L,all,j);
   // 날짜
   let m=all.match(/(20\d{2})\s*[.\-\/년]\s*(\d{1,2})\s*[.\-\/월]\s*(\d{1,2})/)||all.match(/(?:^|\D)(\d{2})[.\-\/](\d{2})[.\-\/](\d{2})(?!\d)/);
   if(m){const y=m[1].length===2?'20'+m[1]:m[1];const mo=+m[2],d=+m[3];if(mo>=1&&mo<=12&&d>=1&&d<=31){const ds=y+'-'+pad(mo)+'-'+pad(d);if(ds<=today())j.date=ds}}
+  if(!j.date){const q=all.match(/(20\d{2})\s*년\s*(\d{1,3})\S?\s+(\d{1,3})/);if(q){const fx=(v,mx)=>{let n=+v;if(n>mx&&v.length===3)n=+v.slice(0,2);if(n>mx)n=+v.slice(0,1);return n};
+    const mo=fx(q[2],12),d=fx(q[3],31);if(mo>=1&&mo<=12&&d>=1&&d<=31){const ds=q[1]+'-'+pad(mo)+'-'+pad(d);if(ds<=today())j.date=ds}}}
   // 종류
   const has=re=>re.test(all);const ev=/kwh|충전량|급속|완속|충전기/i.test(all);
   if(ev||has(/주유|휘발유|경유|LPG|리터|주유량|유종|[0-9]\s*(?:L|ℓ)\b|오일뱅크|칼텍스|S-?OIL|에쓰오일|SK에너지|알뜰/i))j.type='fuel';
@@ -826,7 +910,8 @@ function parseReceipt(raw){
   if(best){j.amount=best.a;j.price=best.p;j.vol=best.v}
   else{
     // 2) 라벨이 있는 금액 (부가세 줄 제외). 같은 점수면 더 큰 금액
-    const lab=amts.filter(a=>a.w>0).sort((a,b)=>b.w-a.w||b.v-a.v);
+    const cnt={};for(const a of amts)cnt[a.v]=(cnt[a.v]||0)+1;
+    const lab=amts.filter(a=>a.w>0).sort((a,b)=>b.w-a.w||cnt[b.v]-cnt[a.v]||b.v-a.v);
     if(lab.length)j.amount=lab[0].v;
     // 금액과 맞는 단가 또는 주유량만 있어도 나머지 계산
     if(j.amount){const pv=prices.find(p=>vols.length===0&&p.w);const vv=vols.filter(v=>v.w).sort((a,b)=>b.w-a.w)[0];
@@ -835,16 +920,22 @@ function parseReceipt(raw){
       if(!j.price&&!j.vol){const lp=prices.filter(p=>p.w)[0];if(lp){const v=Math.round(j.amount/lp.v*100)/100;if(v>=1&&v<=200){j.price=lp.v;j.vol=v}}}}
   }
   if(/가득|full/i.test(all))j.full=true;
-  // 상호
-  const nameLn=L.find(x=>/주유소|충전소|셀프|에너지|오일뱅크|칼텍스|S-?OIL|카센터|모터스|정비|주차장|세차/i.test(x)&&/[가-힣]{2}/.test(x)&&!/주소|사업자|대표|TEL|전화/.test(x));
+  // 상호 (광고 문구 줄은 빼고)
+  const AD_=/네이버|적립|혜택|검색|페이|이벤트|캐쉬백|쿠폰|광고|www|http|감사|취소|요청/;const LN=L.filter(x=>!AD_.test(x));
+  const nameLn=LN.find(x=>/주유소|충전소|셀프|에너지|오일뱅크|칼텍스|S-?OIL|카센터|모터스|정비|주차장|세차/i.test(x)&&/[가-힣]{2}/.test(x)&&!/주소|사업자|대표|TEL|전화/.test(x));
   const lblLn=L.find(x=>/상\s*호|가\s*맹\s*점\s*명|점\s*포\s*명/.test(x));
   const clean=v=>v.replace(/.*?(상\s*호\s*명?|가\s*맹\s*점\s*명|점\s*포\s*명)\s*[:：]?\s*/,'').replace(/\d{3}-?\d{2}-?\d{5}.*/,'').replace(/(대표|TEL|전화|사업자).*/,'').replace(/[^\w가-힣()㈜&\-\s]/g,'').replace(/\s+/g,' ').trim();
-  const stLn=L.find(x=>/주유소|충전소/.test(x)&&/[가-힣]{2}/.test(x)&&!/주소|사업자|대표|TEL|전화/.test(x));
-  for(const c of [stLn&&clean(stLn).replace(/^.*?(?=\S*(주유소|충전소))/,''),lblLn&&clean(lblLn),nameLn&&clean(nameLn)])if(c&&/[가-힣]{2}/.test(c)&&c.length<=40){j.vendor=c;break}
+  const stLn=LN.find(x=>/주유소|충전소/.test(x)&&/[가-힣]{2}/.test(x)&&!/주소|사업자|대표|TEL|전화/.test(x));
+  const topLn=LN.slice(0,4).find(x=>/\(주\)|㈜|주식회사|오일|에너지|칼텍스|주유|충전/.test(x)&&/[가-힣]{2}/.test(x));
+  const strip=v=>v&&v.replace(/^[^가-힣A-Za-z]*\(?[주추쥬]\)|\(주\)|㈜|주식회사/g,'').replace(/\[.*?\]/g,'').replace(/\s+/g,' ').trim();
+  for(const c of [stLn&&strip(clean(stLn).replace(/\(\s*[가-힣]{2,4}\s*\)\s*$/,'')),lblLn&&clean(lblLn),topLn&&strip(clean(topLn)),nameLn&&strip(clean(nameLn))])if(c&&/[가-힣]{2}/.test(c)&&c.length<=40){j.vendor=c;break}
   // 주소
   const AD=/(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|충청|전북|전남|전라|경북|경남|경상|제주)/;
-  let ai=L.findIndex(x=>/주\s*소/.test(x));if(ai<0)ai=L.findIndex(x=>AD.test(x)&&/(시|군|구|읍|면|동|로|길)\b|(시|군|구|읍|면|동|로|길)\s|\d/.test(x)&&!BAD.test(x.replace(/사업자.*/,'')));
+  let ai=L.findIndex(x=>/주\s*소/.test(x));if(ai<0)ai=L.findIndex(x=>/[가-힣]{2,}(구|군|시)\s+[가-힣0-9]+(로|길|동)/.test(x)&&!AD_.test(x));
+  if(ai<0)ai=L.findIndex(x=>AD.test(x)&&/(시|군|구|읍|면|동|로|길)\b|(시|군|구|읍|면|동|로|길)\s|\d/.test(x)&&!BAD.test(x.replace(/사업자.*/,'')));
   if(ai>=0){let a=L[ai].replace(/.*?주\s*소\s*[:：]?\s*/,'').replace(/(TEL|전화|사업자|대표).*/i,'').trim();
+    const am=a.match(/([가-힣]+(특별시|광역시|시|도)\s+)?[가-힣]{2,}(구|군|시)\s.*$/);if(am&&!AD.test(a.slice(0,am.index+2)))a=am[0];
+    a=a.split(' ').filter(w=>!/^[A-Za-z|\]\[]+$/.test(w)).join(' ');
     const nx=L[ai+1];if(nx&&!/[:：]/.test(nx)&&/(\d+(-\d+)?\s*(번지|호|층)?$|번길|로\s*\d|길\s*\d|\(.*동.*\))/.test(nx)&&!BAD.test(nx)&&nx.length<30)a+=' '+nx.trim();
     a=a.replace(/[^\w가-힣()\-,.\s]/g,'').replace(/\s+/g,' ').trim();if(/[가-힣]{2}/.test(a)&&a.length>=6)j.addr=a.slice(0,80)}
   j.note='자동으로 읽은 값이라 틀릴 수 있습니다. 영수증과 맞는지 꼭 확인해 주세요.'+(j.type==='fuel'&&j.amount&&!best?' (주유량×단가가 금액과 맞는지 확인하지 못했습니다)':'');
