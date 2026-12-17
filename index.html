@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>차계부</title>
+<title>온새미로 차계부</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1b4f9c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="차계부">
+<meta name="apple-mobile-web-app-title" content="온새미로 차계부">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" href="icon-192.png">
@@ -155,7 +155,7 @@ form[data-t=odo] .t-money{display:none}
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <h1>차계부</h1>
+  <h1>온새미로 차계부</h1>
   <select id="carSel" aria-label="차량 선택" class="hide"></select>
   <div class="odo"><span id="carName">차량을 등록해 주세요</span><b id="odoNum">0 km</b></div>
 </div></header>
@@ -790,7 +790,7 @@ const b64toBlob=(d,t)=>{const bin=atob(d);const a=new Uint8Array(bin.length);for
 $('#bkOut').onclick=async()=>{const btn=$('#bkOut');btn.disabled=true;btn.textContent='만드는 중…';
   try{const photos={};for(const [k,b] of await idbAll('photos'))photos[k]={type:b.type||'image/jpeg',data:await toB64(b)};
     const data={app:'chagyebu',v:1,at:new Date().toISOString(),profile:prof,records:recs,photos};
-    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='차계부-백업-'+today()+'.json';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);LS.set('lastBackup',today());renderSet();toast('백업 파일을 내려받았습니다')}
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='온새미로차계부-백업-'+today()+'.json';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);LS.set('lastBackup',today());renderSet();toast('백업 파일을 내려받았습니다')}
   catch(e){toast('백업을 만들지 못했습니다')}btn.disabled=false;btn.textContent='백업 파일 내려받기'};
 $('#bkIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
   try{const d=JSON.parse(await f.text());if(d.app!=='chagyebu'||!Array.isArray(d.records))throw 0;
@@ -798,7 +798,7 @@ $('#bkIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)
     for(const r of d.records){const {id,...v}=r;await idbDo('recs','readwrite',s=>s.put(v,id))}
     if(d.profile){const cars=[...prof.cars];for(const c of d.profile.cars||[])if(!cars.some(x=>x.id===c.id))cars.push(c);prof={...d.profile,cars,carId:prof.carId||d.profile.carId};await idbDo('kv','readwrite',s=>s.put(prof,'profile'))}
     await emitProf();await emitRecs();toast('백업에서 '+d.records.length+'건을 불러왔습니다')}
-  catch(err){toast('차계부 백업 파일이 아닙니다')}};
+  catch(err){toast('온새미로 차계부 백업 파일이 아닙니다')}};
 }
 </script>
 </body>

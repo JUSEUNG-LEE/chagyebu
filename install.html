@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>차계부 설치 안내</title>
-<meta name="description" content="무료 자동차 가계부 앱 '차계부' 설치 방법. 갤럭시와 아이폰 모두 쓸 수 있습니다.">
-<meta property="og:title" content="차계부 설치 안내">
+<title>온새미로 차계부 설치 안내</title>
+<meta name="description" content="무료 자동차 가계부 앱 '온새미로 차계부' 설치 방법. 갤럭시와 아이폰 모두 쓸 수 있습니다.">
+<meta property="og:title" content="온새미로 차계부 설치 안내">
 <meta property="og:description" content="무료 자동차 가계부. 기록은 내 휴대폰에만 저장됩니다.">
 <meta property="og:image" content="https://juseung-lee.github.io/chagyebu/icon-512.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -43,7 +43,7 @@ details{border-bottom:1px solid var(--line);padding:12px 0}summary{font-weight:7
 </head>
 <body>
 <header><div class="w">
-  <img src="icon-192.png" alt=""><h1>차계부</h1>
+  <img src="icon-192.png" alt=""><h1>온새미로 차계부</h1>
   <p>주유, 정비, 보험, 자동차세를 적어 두는 <b>무료</b> 자동차 가계부입니다.</p>
 </div></header>
 <main>
@@ -73,7 +73,7 @@ details{border-bottom:1px solid var(--line);padding:12px 0}summary{font-weight:7
       <li>오른쪽 위 <b class="k">⋮</b> (점 3개)를 누릅니다.</li>
       <li><b class="k">홈 화면에 추가</b> 또는 <b class="k">앱 설치</b> 를 누릅니다.</li>
       <li><b class="k">설치</b> 를 누릅니다.</li>
-      <li>홈 화면에 생긴 <b>차계부</b> 아이콘을 눌러 엽니다.</li>
+      <li>홈 화면에 생긴 <b>온새미로 차계부</b> 아이콘을 눌러 엽니다.</li>
     </ol>
     <p class="small">삼성 인터넷 앱이라면: 아래쪽 <b class="k">≡</b> 메뉴 → <b class="k">현재 페이지 추가</b> → <b class="k">홈 화면</b></p>
   </section>
@@ -83,7 +83,7 @@ details{border-bottom:1px solid var(--line);padding:12px 0}summary{font-weight:7
       <li>아래쪽 가운데 <b class="k">공유</b> 버튼(네모에서 화살표가 위로 나온 모양)을 누릅니다.</li>
       <li>목록을 조금 올려서 <b class="k">홈 화면에 추가</b> 를 누릅니다.</li>
       <li>오른쪽 위 <b class="k">추가</b> 를 누릅니다.</li>
-      <li>홈 화면에 생긴 <b>차계부</b> 아이콘을 눌러 엽니다.</li>
+      <li>홈 화면에 생긴 <b>온새미로 차계부</b> 아이콘을 눌러 엽니다.</li>
     </ol>
   </section>
 
@@ -135,8 +135,8 @@ if(/KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\/|DaumApps|everytimeApp|BAND
 }
 // 안드로이드 크롬: 바로 설치 버튼
 let ev=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();ev=e;$('#installNow').classList.remove('hide')});
-$('#installNow').onclick=async()=>{if(!ev)return;ev.prompt();const r=await ev.userChoice.catch(()=>null);if(r?.outcome==='accepted')$('#installNow').textContent='설치되었습니다. 홈 화면의 차계부를 눌러 주세요';ev=null};
-$('#share').onclick=async()=>{const d={title:'차계부 설치 안내',text:'무료 자동차 가계부 앱이에요. 기록은 내 휴대폰에만 저장돼요.',url:here};
+$('#installNow').onclick=async()=>{if(!ev)return;ev.prompt();const r=await ev.userChoice.catch(()=>null);if(r?.outcome==='accepted')$('#installNow').textContent='설치되었습니다. 홈 화면의 온새미로 차계부를 눌러 주세요';ev=null};
+$('#share').onclick=async()=>{const d={title:'온새미로 차계부 설치 안내',text:'무료 자동차 가계부 앱이에요. 기록은 내 휴대폰에만 저장돼요.',url:here};
   try{if(navigator.share)await navigator.share(d);else{await navigator.clipboard.writeText(here);$('#share').textContent='주소를 복사했습니다'}}catch(e){}};
 if('serviceWorker' in navigator&&isSecureContext)navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
 </script>
