@@ -469,6 +469,13 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&sheet.classList.con
 const subOpts=(t,v)=>(SUBS[t]||[]).map(s=>`<option${s===v?' selected':''}>${esc(s)}</option>`).join('');
 const itemRow=(it={})=>`<div class="irow"><select class="in" data-ik>${ITEMS.map(([k,n])=>`<option value="${k}"${k===(it.key||'oil')?' selected':''}>${n}</option>`).join('')}</select><input class="in money" data-ic type="text" inputmode="numeric" placeholder="금액" value="${esc(fmtN(it.cost))}"><button type="button" data-rm aria-label="항목 삭제">×</button><input type="hidden" data-in value="${esc(it.name||'')}"></div>`;
 
+const mapUrl=a=>'https://map.naver.com/p/search/'+encodeURIComponent(a);
+/* 예전에 쓴 거래처(주유소·정비소)와 주소 기억 */
+function vendors(){const m=new Map();for(const r of [...recs].sort((a,b)=>(b.date||'').localeCompare(a.date||'')))if(r.vendor&&!m.has(r.vendor))m.set(r.vendor,{vendor:r.vendor,addr:r.addr||''});else if(r.vendor&&r.addr&&!m.get(r.vendor).addr)m.get(r.vendor).addr=r.addr;return[...m.values()]}
+function addrSync(){const a=$('#f_addr'),l=$('#mapLnk');if(!a||!l)return;const v=a.value.trim();l.classList.toggle('hide',!v);l.href=v?mapUrl(v):'#'}
+function vendSync(){const v=$('#f_vendor')?.value.trim(),a=$('#f_addr');if(!v||!a||a.value.trim())return;const k=vendors().find(x=>x.vendor===v);if(k?.addr){a.value=k.addr;addrSync()}}
+document.addEventListener('input',e=>{if(e.target.id==='f_addr')addrSync();if(e.target.id==='f_vendor')vendSync()});
+document.addEventListener('change',e=>{if(e.target.id==='f_vendor')vendSync()});
 function openForm(r,blob){
   cur=r?{...r}:{type:'fuel',date:today(),full:true};pBlob=blob||null;oBlob=null;
   const u=unit(),t=cur.type;
@@ -478,7 +485,9 @@ function openForm(r,blob){
   <div class="ai hide" id="aiBox"><span id="aiMsg"></span><button type="button" class="btn" id="aiStop" style="min-height:36px">중지</button><button type="button" class="btn hide" id="aiFix" style="min-height:36px;white-space:nowrap">숫자 위치 고르기</button></div>
   <label class="f"><span>종류</span><div class="seg" id="segT">${Object.entries(TYPES).map(([k,n])=>`<button type="button" data-t="${k}" class="${k===t?'on':''}">${n}</button>`).join('')}</div></label>
   <div class="grid2">  <label class="f"><span>날짜</span><input class="in" type="date" id="f_date" value="${esc(cur.date||today())}" required></label>
-  <label class="f"><span id="vLbl">거래처명</span><input class="in" lang="ko" inputmode="text" autocapitalize="off" autocorrect="off" spellcheck="false" id="f_vendor" placeholder="예: OO주유소, OO카센터" value="${esc(cur.vendor||'')}" autocomplete="off"></label></div>
+  <label class="f"><span id="vLbl">거래처명</span><input class="in" lang="ko" inputmode="text" autocapitalize="off" autocorrect="off" spellcheck="false" id="f_vendor" list="vendList" placeholder="예: OO주유소, OO카센터" value="${esc(cur.vendor||'')}" autocomplete="off"></label></div>
+  <datalist id="vendList">${vendors().map(v=>`<option value="${esc(v.vendor)}">`).join('')}</datalist>
+  <div class="f"><span style="display:flex;justify-content:space-between;gap:6px">주소<a class="odoBtn${cur.addr?'':' hide'}" id="mapLnk" target="_blank" rel="noopener" href="${cur.addr?mapUrl(cur.addr):'#'}">지도에서 보기</a></span><input class="in" lang="ko" inputmode="text" autocapitalize="off" autocorrect="off" spellcheck="false" id="f_addr" placeholder="예: 경기도 수원시 팔달구 효원로 123" value="${esc(cur.addr||'')}" autocomplete="off"></div>
   <div class="grid2">  <div class="f"><span style="display:flex;justify-content:space-between;gap:6px">주행거리 (km)<button type="button" class="odoBtn" data-pick="fodo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>계기판 사진</button></span><input class="in money" type="text" inputmode="numeric" id="f_odo" value="${esc(fmtN(cur.odo))}" placeholder="${esc(num(curOdo()))}" aria-label="주행거리 (km)"></div>
   <div class="t-money"><label class="f"><span>금액 (원)</span><input class="in money" type="text" inputmode="numeric" id="f_amt" value="${esc(fmtN(cur.amount))}"></label></div></div>
   <div class="t t-fuel"><div class="grid2"><label class="f"><span>주유량 (${u})</span><input class="in" type="number" inputmode="decimal" step="0.01" id="f_vol" value="${esc(cur.vol??'')}"></label>
@@ -518,7 +527,7 @@ function bindForm(){
   $('#frm').onsubmit=async e=>{e.preventDefault();await saveForm()};
 }
 function readForm(){
-  const t=$('#frm').dataset.t;const r={...cur,type:t,carId:car().id,date:$('#f_date').value||today(),odo:pnum($('#f_odo').value),vendor:$('#f_vendor').value.trim(),memo:$('#f_memo').value.trim()};
+  const t=$('#frm').dataset.t;const r={...cur,type:t,carId:car().id,date:$('#f_date').value||today(),odo:pnum($('#f_odo').value),vendor:$('#f_vendor').value.trim(),addr:$('#f_addr').value.trim(),memo:$('#f_memo').value.trim()};
   r.amount=t==='odo'?0:pnum($('#f_amt').value);
   delete r.sub;delete r.vol;delete r.price;delete r.full;delete r.items;delete r.end;
   if(SUBS[t])r.sub=$('#f_sub').value;
@@ -555,12 +564,12 @@ function applyAI(j){
   if(/^\d{4}-\d{2}-\d{2}$/.test(j.date||''))set('#f_date',j.date);
   set('#f_odo',pnum(j.odo));set('#f_amt',pnum(j.amount));set('#f_vol',pnum(j.vol));set('#f_price',pnum(j.price));
   if(typeof j.full==='boolean')$('#f_full').checked=j.full;
-  if(j.vendor)set('#f_vendor',String(j.vendor).slice(0,60));if(j.memo)set('#f_memo',String(j.memo).slice(0,120));
+  if(j.vendor){const kv=vendors().find(x=>x.vendor.replace(/\s/g,'')===String(j.vendor).replace(/\s/g,''));set('#f_vendor',kv?kv.vendor:String(j.vendor).slice(0,60))}if(j.addr&&!$('#f_addr').value.trim())set('#f_addr',String(j.addr).slice(0,80));vendSync();addrSync();if(j.memo)set('#f_memo',String(j.memo).slice(0,120));
   if(/^\d{4}-\d{2}-\d{2}$/.test(j.end||''))set('#f_end',j.end);
   if(T==='maint'&&Array.isArray(j.items)&&j.items.length){$('#items').innerHTML=j.items.slice(0,15).map(i=>itemRow({key:INAME[i.key]?i.key:'etc',name:String(i.name||'').slice(0,40),cost:pnum(i.cost)})).join('')}
   const miss=[];if(T!=='odo'&&!pnum(j.amount))miss.push('금액');if(!pnum(j.odo)&&(T==='fuel'||T==='maint'||T==='odo'))miss.push('주행거리');
   fuelInfo();
-  return (j.note?String(j.note).slice(0,160)+' ':'')+(miss.length?miss.join(', ')+'을(를) 확인해 주세요.':'');
+  return (j.note?String(j.note).slice(0,160)+' ':'')+(miss.length?'직접 넣어 주세요: '+miss.join(', ')+'.':'');
 }
 const AIERR={cancelled:'자동 인식을 중지했습니다. 직접 입력해 주세요.',ocr_load:'글자 읽기 도구를 받지 못했습니다. 처음 한 번은 인터넷(와이파이)이 필요합니다. 지금은 직접 입력해 주세요.'};
 function aiStart(text){$('#aiFix')?.classList.add('hide');const box=$('#aiBox');box.classList.remove('hide');box.classList.add('busy');$('#aiMsg').textContent=text;aiCtl=new AbortController();const st=$('#aiStop');st.classList.remove('hide');st.onclick=()=>aiCtl.abort();return aiCtl.signal}
@@ -775,38 +784,70 @@ async function ocrText(blob,signal){
 /* 숫자 정리: 52, 000 → 52000 / 흔한 오인식(O→0, l→1) 보정 */
 const nfix=t=>t.normalize('NFKC').replace(/(\d)[oOㅇ](?=[\d,.])/g,'$10').replace(/(\d)[lI|](?=\d)/g,'$11').replace(/(\d)\s*,\s*(\d{3})(?!\d)/g,'$1,$2');
 const wonNums=t=>{const out=[];for(const m of t.matchAll(/(?:^|[^\d.,])(\d{1,3}(?:,\d{3})+|\d{3,8})(?![\d.,]|\s*(?:L|ℓ|리터|kwh|km))/gi)){const v=+m[1].replace(/,/g,'');if(v>=100&&v<100000000)out.push(v)}return out};
+const BAD=/부\s*가|VAT|세\s*액|공\s*급|과\s*세|면\s*세|승인\s*번호|카드\s*번호|사업자|등록\s*번호|전\s*화|TEL|FAX|가맹점\s*번호|포인트|적립|잔\s*액|누적|할부|단말기|거래\s*번호|일련|POS|No\.|대표/i;
+const SEP=/[\s:：.\-=*]+/;
+/* 한 줄에서 숫자 토큰: {i: 정수 해석, d: 소수 해석} */
+function toks(line){const out=[];for(const m of line.matchAll(/\d[\d,.]*\d|\d/g)){const s=m[0];const i=+s.replace(/[,.]/g,'');
+  const dm=s.match(/^(\d{1,3})[.,](\d{1,3})$/);const d=dm?+(dm[1]+'.'+dm[2]):null;out.push({s,i,d,commaK:/^\d{1,3}(,\d{3})+$/.test(s)})}return out}
 function parseReceipt(raw){
-  const t=nfix(raw||''),L=t.split(/\n/).map(x=>x.trim()).filter(Boolean),all=L.join(' ');
-  const j={type:null,sub:null,date:null,amount:null,vol:null,price:null,full:null,vendor:null,memo:null,note:null};
+  const t=nfix(raw||''),L=t.split(/\n/).map(x=>x.replace(/\s+/g,' ').trim()).filter(x=>x.length>1),all=L.join(' ');
+  const j={type:null,sub:null,date:null,amount:null,vol:null,price:null,full:null,vendor:null,addr:null,memo:null,note:null};
   // 날짜
   let m=all.match(/(20\d{2})\s*[.\-\/년]\s*(\d{1,2})\s*[.\-\/월]\s*(\d{1,2})/)||all.match(/(?:^|\D)(\d{2})[.\-\/](\d{2})[.\-\/](\d{2})(?!\d)/);
   if(m){const y=m[1].length===2?'20'+m[1]:m[1];const mo=+m[2],d=+m[3];if(mo>=1&&mo<=12&&d>=1&&d<=31){const ds=y+'-'+pad(mo)+'-'+pad(d);if(ds<=today())j.date=ds}}
   // 종류
-  const has=re=>re.test(all);
-  if(has(/kwh|충전량|급속|완속/i)||has(/주유|휘발유|경유|LPG|리터|주유량|[0-9]\s*(?:L|ℓ)\b/))j.type='fuel';
-  else if(has(/정비|공임|엔진오일|오일|필터|타이어|브레이크|와이퍼|카센터|모터스|부품/))j.type='maint';
+  const has=re=>re.test(all);const ev=/kwh|충전량|급속|완속|충전기/i.test(all);
+  if(ev||has(/주유|휘발유|경유|LPG|리터|주유량|유종|[0-9]\s*(?:L|ℓ)\b|오일뱅크|칼텍스|S-?OIL|에쓰오일|SK에너지|알뜰/i))j.type='fuel';
+  else if(has(/정비|공임|엔진오일|필터|타이어|브레이크|와이퍼|카센터|모터스|부품/))j.type='maint';
   else if(has(/보험/)){j.type='fixed';j.sub='보험'}
   else if(has(/자동차세/)){j.type='fixed';j.sub='자동차세'}
   else if(has(/주차/)){j.type='misc';j.sub='주차'}
   else if(has(/통행|하이패스|톨게이트|도로공사/)){j.type='misc';j.sub='통행료'}
   else if(has(/세차/)){j.type='misc';j.sub='세차'}
-  // 금액: 결제·합계 줄을 먼저 본다
-  const keys=[/결제\s*금액|승인\s*금액|받을\s*금액|청구\s*금액/,/합\s*계|총\s*액|총\s*금액|총\s*결제/,/결\s*제|금\s*액|판매\s*금액/];
-  for(const re of keys){for(let i=0;i<L.length&&!j.amount;i++)if(re.test(L[i])){const v=wonNums(L[i].replace(re,' '))[0]??wonNums(L[i+1]||'')[0];if(v)j.amount=v}if(j.amount)break}
-  if(!j.amount){const c=L.filter(x=>/원|₩/.test(x)).flatMap(wonNums);if(c.length)j.amount=Math.max(...c)}
-  // 주유량·충전량, 단가
-  m=all.match(/(\d{1,3}[.,]\d{1,3})\s*(?:L|ℓ|리터|kwh)/i)||(L.find(x=>/수량|주유량|충전량/.test(x))||'').match(/(\d{1,3}[.,]\d{1,3})/);
-  if(m)j.vol=+m[1].replace(',','.');
-  const pl=L.find(x=>/단가/.test(x));if(pl){const v=wonNums(pl).find(v=>v>=100&&v<5000);if(v)j.price=v}
-  if(!j.price){m=all.match(/(\d,?\d{3})\s*원?\s*\/\s*(?:L|ℓ|리터|kwh)/i);if(m)j.price=+m[1].replace(',','')}
-  if(j.vol&&j.amount&&!j.price)j.price=Math.round(j.amount/j.vol);
-  if(!j.vol&&j.price&&j.amount)j.vol=Math.round(j.amount/j.price*100)/100;
+  // 숫자 후보 모으기
+  const vols=[],prices=[],amts=[];
+  L.forEach((ln,idx)=>{const bad=BAD.test(ln);const tk=toks(ln.replace(/(20\d{2})[.\-\/]\d{1,2}[.\-\/]\d{1,2}/g,' ').replace(/\d{1,2}:\d{2}(:\d{2})?/g,' '));
+    const volLbl=/수\s*량|주\s*유\s*량|충\s*전\s*량|리\s*터|\d\s*(L|ℓ|l)\b|kwh/i.test(ln),priceLbl=/단\s*가|원\s*\/\s*(L|ℓ)|\/\s*(L|ℓ)/i.test(ln);
+    const amtLbl=/결\s*제\s*금\s*액|승\s*인\s*금\s*액|받\s*을\s*금\s*액|청\s*구\s*금\s*액|합\s*계|총\s*액|총\s*금\s*액|판\s*매\s*금\s*액|주\s*유\s*금\s*액|금\s*액|결\s*제|신\s*용|카\s*드/.test(ln)?(/결\s*제\s*금|승\s*인\s*금|받\s*을|합\s*계|총/.test(ln)?3:2):0;
+    for(const k of tk){
+      // 주유량: 소수 (예 30.12 / 30,120 L)
+      if(!bad){const vs=new Set();if(k.d!==null)vs.add(k.d);
+        const fm=k.s.match(/^(\d{1,3})[.,](\d+)$/);if(fm&&volLbl)for(let n=1;n<=Math.min(3,fm[2].length);n++)vs.add(+(fm[1]+'.'+fm[2].slice(0,n)));
+        for(const v of vs)if(v>=1&&v<=200)vols.push({v,w:volLbl?2:0})}
+      // 단가
+      const pv=k.i;if(!bad&&(ev?pv>=100&&pv<=800:pv>=700&&pv<=3500)&&k.s.replace(/\D/g,'').length===(pv>=1000?4:3))prices.push({v:pv,w:priceLbl?2:0});
+      // 금액
+      if(!bad&&k.i>=1000&&k.i<=2000000&&(k.commaK||/^\d{4,7}$/.test(k.s)||/^\d{1,3}(\.\d{3})+$/.test(k.s)))amts.push({v:k.i,w:amtLbl,idx});
+    }});
+  // 1) 주유량 × 단가 ≈ 금액 인 묶음 찾기
+  let best=null;
+  for(const a of amts)for(const p of prices)for(const v of vols){const diff=Math.abs(v.v*p.v-a.v);if(diff>Math.max(60,a.v*0.012))continue;
+    const sc=a.w*3+p.w+v.w-diff/a.v*50;if(!best||sc>best.sc)best={sc,a:a.v,p:p.v,v:v.v}}
+  if(best){j.amount=best.a;j.price=best.p;j.vol=best.v}
+  else{
+    // 2) 라벨이 있는 금액 (부가세 줄 제외). 같은 점수면 더 큰 금액
+    const lab=amts.filter(a=>a.w>0).sort((a,b)=>b.w-a.w||b.v-a.v);
+    if(lab.length)j.amount=lab[0].v;
+    // 금액과 맞는 단가 또는 주유량만 있어도 나머지 계산
+    if(j.amount){const pv=prices.find(p=>vols.length===0&&p.w);const vv=vols.filter(v=>v.w).sort((a,b)=>b.w-a.w)[0];
+      if(vv){j.vol=vv.v;const pr=Math.round(j.amount/vv.v);if(pr>=(ev?100:700)&&pr<=(ev?800:3500))j.price=pr}
+      else if(pv){j.price=pv.v;j.vol=Math.round(j.amount/pv.v*100)/100}
+      if(!j.price&&!j.vol){const lp=prices.filter(p=>p.w)[0];if(lp){const v=Math.round(j.amount/lp.v*100)/100;if(v>=1&&v<=200){j.price=lp.v;j.vol=v}}}}
+  }
   if(/가득|full/i.test(all))j.full=true;
   // 상호
-  const vl=L.find(x=>/상\s*호|가맹점|점포|사업장/.test(x));
-  if(vl){const v=vl.replace(/.*?(상\s*호\s*명?|가맹점\s*명?|점포\s*명?|사업장\s*명?)\s*[:：]?\s*/,'').replace(/\d{3}-\d{2}-\d{5}.*/,'').trim();if(/[가-힣]{2}/.test(v))j.vendor=v}
-  if(!j.vendor){const v=L.find(x=>/주유소|충전소|셀프|에너지|오일뱅크|카센터|모터스|정비|주차장|세차/.test(x)&&/[가-힣]{2}/.test(x));if(v)j.vendor=v.replace(/[^\w가-힣()㈜&\s\-]/g,'').trim()}
-  j.note='자동으로 읽은 값이라 틀릴 수 있습니다. 영수증과 맞는지 꼭 확인해 주세요.';
+  const nameLn=L.find(x=>/주유소|충전소|셀프|에너지|오일뱅크|칼텍스|S-?OIL|카센터|모터스|정비|주차장|세차/i.test(x)&&/[가-힣]{2}/.test(x)&&!/주소|사업자|대표|TEL|전화/.test(x));
+  const lblLn=L.find(x=>/상\s*호|가\s*맹\s*점\s*명|점\s*포\s*명/.test(x));
+  const clean=v=>v.replace(/.*?(상\s*호\s*명?|가\s*맹\s*점\s*명|점\s*포\s*명)\s*[:：]?\s*/,'').replace(/\d{3}-?\d{2}-?\d{5}.*/,'').replace(/(대표|TEL|전화|사업자).*/,'').replace(/[^\w가-힣()㈜&\-\s]/g,'').replace(/\s+/g,' ').trim();
+  const stLn=L.find(x=>/주유소|충전소/.test(x)&&/[가-힣]{2}/.test(x)&&!/주소|사업자|대표|TEL|전화/.test(x));
+  for(const c of [stLn&&clean(stLn).replace(/^.*?(?=\S*(주유소|충전소))/,''),lblLn&&clean(lblLn),nameLn&&clean(nameLn)])if(c&&/[가-힣]{2}/.test(c)&&c.length<=40){j.vendor=c;break}
+  // 주소
+  const AD=/(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|충청|전북|전남|전라|경북|경남|경상|제주)/;
+  let ai=L.findIndex(x=>/주\s*소/.test(x));if(ai<0)ai=L.findIndex(x=>AD.test(x)&&/(시|군|구|읍|면|동|로|길)\b|(시|군|구|읍|면|동|로|길)\s|\d/.test(x)&&!BAD.test(x.replace(/사업자.*/,'')));
+  if(ai>=0){let a=L[ai].replace(/.*?주\s*소\s*[:：]?\s*/,'').replace(/(TEL|전화|사업자|대표).*/i,'').trim();
+    const nx=L[ai+1];if(nx&&!/[:：]/.test(nx)&&/(\d+(-\d+)?\s*(번지|호|층)?$|번길|로\s*\d|길\s*\d|\(.*동.*\))/.test(nx)&&!BAD.test(nx)&&nx.length<30)a+=' '+nx.trim();
+    a=a.replace(/[^\w가-힣()\-,.\s]/g,'').replace(/\s+/g,' ').trim();if(/[가-힣]{2}/.test(a)&&a.length>=6)j.addr=a.slice(0,80)}
+  j.note='자동으로 읽은 값이라 틀릴 수 있습니다. 영수증과 맞는지 꼭 확인해 주세요.'+(j.type==='fuel'&&j.amount&&!best?' (주유량×단가가 금액과 맞는지 확인하지 못했습니다)':'');
   return j;
 }
 function parseOdo(raw,last){
