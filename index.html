@@ -598,7 +598,7 @@ async function readReceipt(blob,file){
   const keepOdo=pnum($('#f_odo').value);
   try{const txt=await ocrText(file||blob,aiStart('영수증 글자를 읽는 중입니다… (10~30초)'),blob);window._ocr=txt;$('#aiRaw')?.classList.remove('hide');
     if(!$('#frm'))return false;const j=parseReceipt(txt);if(j.addr)try{j.addr=await fixAddr(j.addr)}catch(e){}
-    if(!j.amount&&!j.date&&!j.vol){aiEnd('영수증에서 숫자를 찾지 못했습니다. 직접 입력해 주세요.');return false}
+    if(!j.amount&&!j.date&&!j.vol){aiEnd('사진에서 숫자를 찾지 못했습니다. 직접 입력하거나, 서류가 화면에 꽉 차게 반듯이 다시 찍어 주세요.');return false}
     const h=applyAI(j);
     if(keepOdo){$('#f_odo').value=fmtN(keepOdo);fuelInfo()}
     if($('#frm').dataset.t==='odo')setType('fuel');
