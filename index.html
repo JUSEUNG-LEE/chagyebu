@@ -34,6 +34,7 @@ button{cursor:pointer}
 .wrap{max-width:720px;margin:0 auto;padding:0 16px}
 .top{background:var(--band);color:#fff;padding:14px 0 22px}
 .top .wrap{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between}
+.exitBtn{margin-left:auto;background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:10px;min-height:38px;padding:0 14px;font:inherit;font-size:15px;font-weight:500;cursor:pointer}
 .top h1{margin:0;font-size:17px;font-weight:700;letter-spacing:-.01em}
 .top select{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:10px;padding:8px 10px;min-height:44px;font-size:16px}
 .top select option{color:#111}
@@ -161,6 +162,7 @@ form[data-t=odo] .t-money{display:none}
 <header class="top"><div class="wrap">
   <h1>온새미로 차계부</h1>
   <select id="carSel" aria-label="차량 선택" class="hide"></select>
+  <button type="button" id="appExit" class="exitBtn">종료</button>
   <div class="odo"><span id="carName">차량을 등록해 주세요</span><b id="odoNum">0 km</b></div>
 </div></header>
 
@@ -265,6 +267,17 @@ form[data-t=odo] .t-money{display:none}
 </div>
 <div class="sheet" id="sheet"><div class="pan" id="pan"></div></div>
 <div class="toast" id="toast"></div>
+<div class="pick" id="rawBox" role="dialog" aria-modal="true"><div class="pbox">
+  <b>사진에서 읽은 글자</b>
+  <p class="note" style="margin:0">값이 틀리게 들어갔다면 이 화면을 캡처해서 보내 주시면 고치는 데 도움이 됩니다.</p>
+  <pre id="rawTxt" style="white-space:pre-wrap;max-height:50vh;overflow:auto;font-size:13px;background:var(--card);padding:10px;border-radius:8px;margin:0"></pre>
+  <button type="button" class="btn" id="rawX">닫기</button>
+</div></div>
+<div class="pick" id="exitBox" role="dialog" aria-modal="true" aria-labelledby="exitT"><div class="pbox">
+  <b id="exitT">앱을 닫을까요?</b>
+  <p class="note" id="exitMsg" style="margin:0">기록은 저장할 때마다 휴대폰에 바로 저장되어 있어요.</p>
+  <div class="two"><button type="button" class="btn" id="exitNo">계속 쓰기</button><button type="button" class="btn pri" id="exitYes">닫기</button></div>
+</div></div>
 
 <script>
 {
@@ -482,7 +495,7 @@ function openForm(r,blob){
   pan.innerHTML=`<form id="frm" data-t="${esc(t)}" novalidate>
   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3>${r?.id?'기록 수정':'새 기록'}</h3><button type="button" class="btn" id="xClose">닫기</button></div>
   <div class="photos hide" id="photos"></div>
-  <div class="ai hide" id="aiBox"><span id="aiMsg"></span><button type="button" class="btn" id="aiStop" style="min-height:36px">중지</button><button type="button" class="btn hide" id="aiFix" style="min-height:36px;white-space:nowrap">숫자 위치 고르기</button></div>
+  <div class="ai hide" id="aiBox"><span id="aiMsg"></span><button type="button" class="btn" id="aiStop" style="min-height:36px">중지</button><button type="button" class="btn hide" id="aiFix" style="min-height:36px;white-space:nowrap">숫자 위치 고르기</button><button type="button" class="lnk hide" id="aiRaw" style="white-space:nowrap">읽은 글자 보기</button></div>
   <label class="f"><span>종류</span><div class="seg" id="segT">${Object.entries(TYPES).map(([k,n])=>`<button type="button" data-t="${k}" class="${k===t?'on':''}">${n}</button>`).join('')}</div></label>
   <div class="grid2">  <label class="f"><span>날짜</span><input class="in" type="date" id="f_date" value="${esc(cur.date||today())}" required></label>
   <label class="f"><span id="vLbl">거래처명</span><input class="in" lang="ko" inputmode="text" autocapitalize="off" autocorrect="off" spellcheck="false" id="f_vendor" list="vendList" placeholder="예: OO주유소, OO카센터" value="${esc(cur.vendor||'')}" autocomplete="off"></label></div>
@@ -574,7 +587,7 @@ function applyAI(j){
   return (j.note?String(j.note).slice(0,160)+' ':'')+(miss.length?'직접 넣어 주세요: '+miss.join(', ')+'.':'');
 }
 const AIERR={cancelled:'자동 인식을 중지했습니다. 직접 입력해 주세요.',ocr_load:'글자 읽기 도구를 받지 못했습니다. 처음 한 번은 인터넷(와이파이)이 필요합니다. 지금은 직접 입력해 주세요.'};
-function aiStart(text){$('#aiFix')?.classList.add('hide');const box=$('#aiBox');box.classList.remove('hide');box.classList.add('busy');$('#aiMsg').textContent=text;aiCtl=new AbortController();const st=$('#aiStop');st.classList.remove('hide');st.onclick=()=>aiCtl.abort();return aiCtl.signal}
+function aiStart(text){$('#aiFix')?.classList.add('hide');$('#aiRaw')?.classList.add('hide');const box=$('#aiBox');box.classList.remove('hide');box.classList.add('busy');$('#aiMsg').textContent=text;aiCtl=new AbortController();const st=$('#aiStop');st.classList.remove('hide');st.onclick=()=>aiCtl.abort();return aiCtl.signal}
 function aiEnd(text){$('#aiBox').classList.remove('busy');$('#aiStop').classList.add('hide');$('#aiMsg').textContent=text}
 function aiFail(e){aiEnd(AIERR[e?.code]||'사진을 읽지 못했습니다. 직접 입력해 주세요.')}
 const needsReceipt=()=>!pBlob&&!cur?.photo;
@@ -583,7 +596,7 @@ const needsOdo=()=>{const t=$('#frm')?.dataset.t;return (t==='fuel'||t==='maint'
 async function readReceipt(blob,file){
   pBlob=blob;showPhotos();
   const keepOdo=pnum($('#f_odo').value);
-  try{const txt=await ocrText(file||blob,aiStart('영수증 글자를 읽는 중입니다… (10~30초)'),blob);window._ocr=txt;
+  try{const txt=await ocrText(file||blob,aiStart('영수증 글자를 읽는 중입니다… (10~30초)'),blob);window._ocr=txt;$('#aiRaw')?.classList.remove('hide');
     if(!$('#frm'))return false;const j=parseReceipt(txt);
     if(!j.amount&&!j.date&&!j.vol){aiEnd('영수증에서 숫자를 찾지 못했습니다. 직접 입력해 주세요.');return false}
     const h=applyAI(j);
@@ -891,7 +904,8 @@ function parseReceipt(raw){
   // 숫자 후보 모으기
   const vols=[],prices=[],amts=[];
   L.forEach((ln,idx)=>{const bad=BAD.test(ln);const tk=toks(ln.replace(/(20\d{2})[.\-\/]\d{1,2}[.\-\/]\d{1,2}/g,' ').replace(/\d{1,2}:\d{2}(:\d{2})?/g,' '));
-    const volLbl=/수\s*량|주\s*유\s*량|충\s*전\s*량|리\s*터|\d\s*(L|ℓ|l)\b|kwh/i.test(ln),priceLbl=/단\s*가|원\s*\/\s*(L|ℓ)|\/\s*(L|ℓ)/i.test(ln);
+    const itemLn=/휘\s*[발밭빌]\s*유|경\s*유|LPG|등\s*유|고\s*급/i.test(ln)&&/\d[.,]\d/.test(ln);
+    const volLbl=itemLn||/수\s*량|주\s*유\s*량|충\s*전\s*량|리\s*터|\d\s*(L|ℓ|l)\b|kwh/i.test(ln),priceLbl=itemLn||/단\s*가|원\s*\/\s*(L|ℓ)|\/\s*(L|ℓ)/i.test(ln);
     const amtLbl=/결\s*제\s*금\s*액|승\s*인\s*금\s*액|받\s*을\s*금\s*액|청\s*구\s*금\s*액|합\s*계|총\s*액|총\s*금\s*액|판\s*매\s*금\s*액|주\s*유\s*금\s*액|금\s*액|결\s*제|신\s*용|카\s*드/.test(ln)?(/결\s*제\s*금|승\s*인\s*금|받\s*을|합\s*계|총/.test(ln)?3:2):0;
     for(const k of tk){
       // 주유량: 소수 (예 30.12 / 30,120 L)
@@ -903,6 +917,8 @@ function parseReceipt(raw){
       // 금액
       if(!bad&&k.i>=1000&&k.i<=2000000&&(k.commaK||/^\d{4,7}$/.test(k.s)||/^\d{1,3}(\.\d{3})+$/.test(k.s)))amts.push({v:k.i,w:amtLbl,idx});
     }});
+  // 0) '1,814 X 38.589' 처럼 단가 X 수량이 붙어 있는 줄
+  for(const ln of L){const q=ln.match(/(\d[,.]?\d{3})\s*[X×xK※%》»]\s*[^\d]{0,3}(\d{1,3}[.,]\d{1,3})/);if(q){const pv=+q[1].replace(/\D/g,''),vv=+q[2].replace(',','.');if(pv>=(ev?100:700)&&pv<=3500&&vv>=1&&vv<=200){prices.push({v:pv,w:3});vols.push({v:vv,w:3})}}}
   // 1) 주유량 × 단가 ≈ 금액 인 묶음 찾기
   let best=null;
   for(const a of amts)for(const p of prices)for(const v of vols){const diff=Math.abs(v.v*p.v-a.v);if(diff>Math.max(60,a.v*0.012))continue;
@@ -915,18 +931,20 @@ function parseReceipt(raw){
     if(lab.length)j.amount=lab[0].v;
     // 금액과 맞는 단가 또는 주유량만 있어도 나머지 계산
     if(j.amount){const pv=prices.find(p=>vols.length===0&&p.w);const vv=vols.filter(v=>v.w).sort((a,b)=>b.w-a.w)[0];
-      if(vv){j.vol=vv.v;const pr=Math.round(j.amount/vv.v);if(pr>=(ev?100:700)&&pr<=(ev?800:3500))j.price=pr}
+      const pl=prices.filter(p=>p.w).sort((a,b)=>b.w-a.w)[0];
+      if(pl&&Math.round(j.amount/pl.v*100)/100>=1&&j.amount/pl.v<=200){j.price=pl.v;j.vol=Math.round(j.amount/pl.v*1000)/1000}
+      else if(vv){j.vol=vv.v;const pr=Math.round(j.amount/vv.v);if(pr>=(ev?100:700)&&pr<=(ev?800:3500))j.price=pr}
       else if(pv){j.price=pv.v;j.vol=Math.round(j.amount/pv.v*100)/100}
       if(!j.price&&!j.vol){const lp=prices.filter(p=>p.w)[0];if(lp){const v=Math.round(j.amount/lp.v*100)/100;if(v>=1&&v<=200){j.price=lp.v;j.vol=v}}}}
   }
   if(/가득|full/i.test(all))j.full=true;
   // 상호 (광고 문구 줄은 빼고)
   const AD_=/네이버|적립|혜택|검색|페이|이벤트|캐쉬백|쿠폰|광고|www|http|감사|취소|요청/;const LN=L.filter(x=>!AD_.test(x));
-  const nameLn=LN.find(x=>/주유소|충전소|셀프|에너지|오일뱅크|칼텍스|S-?OIL|카센터|모터스|정비|주차장|세차/i.test(x)&&/[가-힣]{2}/.test(x)&&!/주소|사업자|대표|TEL|전화/.test(x));
+  const nameLn=LN.find(x=>!/상\s*품|단\s*가|수\s*량|주\s*유\s*기/.test(x)&&/주유소|충전소|셀프|에너지|오일뱅크|칼텍스|S-?OIL|카센터|모터스|정비|주차장|세차/i.test(x)&&/[가-힣]{2}/.test(x)&&!/주소|사업자|대표|TEL|전화/.test(x));
   const lblLn=L.find(x=>/상\s*호|가\s*맹\s*점\s*명|점\s*포\s*명/.test(x));
   const clean=v=>v.replace(/.*?(상\s*호\s*명?|가\s*맹\s*점\s*명|점\s*포\s*명)\s*[:：]?\s*/,'').replace(/\d{3}-?\d{2}-?\d{5}.*/,'').replace(/(대표|TEL|전화|사업자).*/,'').replace(/[^\w가-힣()㈜&\-\s]/g,'').replace(/\s+/g,' ').trim();
   const stLn=LN.find(x=>/주유소|충전소/.test(x)&&/[가-힣]{2}/.test(x)&&!/주소|사업자|대표|TEL|전화/.test(x));
-  const topLn=LN.slice(0,4).find(x=>/\(주\)|㈜|주식회사|오일|에너지|칼텍스|주유|충전/.test(x)&&/[가-힣]{2}/.test(x));
+  const topLn=LN.slice(0,4).find(x=>!/상\s*품|단\s*가|수\s*량|주\s*유\s*기/.test(x)&&/\(주\)|㈜|주식회사|오일|에너지|칼텍스|주유|충전/.test(x)&&/[가-힣]{2}/.test(x));
   const strip=v=>v&&v.replace(/^[^가-힣A-Za-z]*\(?[주추쥬]\)|\(주\)|㈜|주식회사/g,'').replace(/\[.*?\]/g,'').replace(/\s+/g,' ').trim();
   for(const c of [stLn&&strip(clean(stLn).replace(/\(\s*[가-힣]{2,4}\s*\)\s*$/,'')),lblLn&&clean(lblLn),topLn&&strip(clean(topLn)),nameLn&&strip(clean(nameLn))])if(c&&/[가-힣]{2}/.test(c)&&c.length<=40){j.vendor=c;break}
   // 주소
@@ -1033,6 +1051,16 @@ function pickOdo(lcd,ocrV,last){
   const long=lcd.filter(c=>c.len>=4).sort((a,b)=>b.len-a.len||b.h-a.h);return long.length?long[0].v:null;
 }
 
+document.addEventListener('click',e=>{if(e.target.closest('#aiRaw')){$('#rawTxt').textContent=window._ocr||'';$('#rawBox').classList.add('on')}});
+$('#rawX').onclick=()=>$('#rawBox').classList.remove('on');
+/* ---------- 앱 종료 ---------- */
+{const box=$('#exitBox');
+  $('#appExit').onclick=()=>{$('#exitMsg').textContent='기록은 저장할 때마다 휴대폰에 바로 저장되어 있어요.';$('#exitYes').classList.remove('hide');box.classList.add('on')};
+  $('#exitNo').onclick=()=>box.classList.remove('on');box.addEventListener('click',e=>{if(e.target===box)box.classList.remove('on')});
+  $('#exitYes').onclick=()=>{try{window.close()}catch(e){}
+    // 휴대폰이 앱 스스로 닫는 것을 막는 경우 안내
+    setTimeout(()=>{if(document.visibilityState==='visible'){$('#exitYes').classList.add('hide');$('#exitMsg').textContent=/iPhone|iPad|iPod/.test(navigator.userAgent)?'아이폰은 앱이 스스로 닫히지 않아요. 화면 맨 아래를 위로 쓸어 올리면 홈 화면으로 나갑니다. 기록은 이미 저장되어 있어요.':'휴대폰이 앱을 바로 닫지 못하게 했어요. 휴대폰의 홈 버튼이나 뒤로 가기를 누르면 나갑니다. 기록은 이미 저장되어 있어요.'}},400)};
+}
 /* ---------- 자동 업데이트 ---------- */
 let swReg=null,reloading=false;
 const showUpd=()=>{if(navigator.serviceWorker.controller)$('#updBar').classList.remove('hide')};
