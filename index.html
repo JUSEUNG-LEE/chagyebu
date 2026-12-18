@@ -488,7 +488,7 @@ function vendors(){const m=new Map();for(const r of [...recs].sort((a,b)=>(b.dat
 function addrSync(){const a=$('#f_addr'),l=$('#mapLnk');if(!a||!l)return;const v=a.value.trim();l.classList.toggle('hide',!v);l.href=v?mapUrl(v):'#'}
 function vendSync(){const v=$('#f_vendor')?.value.trim(),a=$('#f_addr');if(!v||!a||a.value.trim())return;const k=vendors().find(x=>x.vendor===v);if(k?.addr){a.value=k.addr;addrSync()}}
 document.addEventListener('input',e=>{if(e.target.id==='f_addr')addrSync();if(e.target.id==='f_vendor')vendSync()});
-document.addEventListener('change',e=>{if(e.target.id==='f_vendor')vendSync()});
+document.addEventListener('change',async e=>{if(e.target.id==='f_vendor')vendSync();if(e.target.id==='f_addr'){const v=e.target.value.trim();if(!v)return;const f=await fixAddr(v).catch(()=>v);if(f&&f!==v&&$('#f_addr')===e.target){e.target.value=f;addrSync();toast('주소 글자를 바로잡았어요: '+f)}}});
 function openForm(r,blob){
   cur=r?{...r}:{type:'fuel',date:today(),full:true};pBlob=blob||null;oBlob=null;
   const u=unit(),t=cur.type;
@@ -597,7 +597,7 @@ async function readReceipt(blob,file){
   pBlob=blob;showPhotos();
   const keepOdo=pnum($('#f_odo').value);
   try{const txt=await ocrText(file||blob,aiStart('영수증 글자를 읽는 중입니다… (10~30초)'),blob);window._ocr=txt;$('#aiRaw')?.classList.remove('hide');
-    if(!$('#frm'))return false;const j=parseReceipt(txt);
+    if(!$('#frm'))return false;const j=parseReceipt(txt);if(j.addr)try{j.addr=await fixAddr(j.addr)}catch(e){}
     if(!j.amount&&!j.date&&!j.vol){aiEnd('영수증에서 숫자를 찾지 못했습니다. 직접 입력해 주세요.');return false}
     const h=applyAI(j);
     if(keepOdo){$('#f_odo').value=fmtN(keepOdo);fuelInfo()}
@@ -1061,6 +1061,46 @@ $('#rawX').onclick=()=>$('#rawBox').classList.remove('on');
     // 휴대폰이 앱 스스로 닫는 것을 막는 경우 안내
     setTimeout(()=>{if(document.visibilityState==='visible'){$('#exitYes').classList.add('hide');$('#exitMsg').textContent=/iPhone|iPad|iPod/.test(navigator.userAgent)?'아이폰은 앱이 스스로 닫히지 않아요. 화면 맨 아래를 위로 쓸어 올리면 홈 화면으로 나갑니다. 기록은 이미 저장되어 있어요.':'휴대폰이 앱을 바로 닫지 못하게 했어요. 휴대폰의 홈 버튼이나 뒤로 가기를 누르면 나갑니다. 기록은 이미 저장되어 있어요.'}},400)};
 }
+/* ---------- 주소 글자 바로잡기 (전국 시도·시군구·읍면동 이름 목록, 휴대폰 안에서) ---------- */
+let ADMIN=null;
+async function loadAdmin(){if(ADMIN)return ADMIN;try{ADMIN=await (await fetch('addr/admin.json')).json()}catch(e){ADMIN=null}return ADMIN}
+const JA=(()=>{const CHO='ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ',JUNG='ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ',JONG=' ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ';
+  return s=>{let o='';for(const ch of s){const c=ch.charCodeAt(0)-0xAC00;if(c>=0&&c<11172){o+=CHO[(c/588)|0]+JUNG[((c%588)/28)|0]+(c%28?JONG[c%28]:'')}else o+=ch}return o}})();
+function lev(a,b){const m=a.length,n=b.length;let p=Array.from({length:n+1},(_,i)=>i);for(let i=1;i<=m;i++){const c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[n]}
+/* 후보 중 가장 비슷한 이름 (자모 단위로 비교, 확실할 때만) */
+function closest(w,list){const jw=JA(w);let best=null,bd=1e9,second=1e9;
+  for(const c of list){const d=lev(jw,JA(c));if(d<bd){second=bd;bd=d;best=c}else if(d<second)second=d}
+  const lim=Math.max(1,Math.floor(jw.length*0.3));return best&&bd<=lim&&bd<second?{name:best,d:bd}:null}
+const SIDO_ALIAS={'서울':'서울특별시','부산':'부산광역시','대구':'대구광역시','인천':'인천광역시','광주':'광주광역시','대전':'대전광역시','울산':'울산광역시','세종':'세종특별자치시','경기':'경기도','강원':'강원특별자치도','충북':'충청북도','충남':'충청남도','전북':'전북특별자치도','전남':'전라남도','경북':'경상북도','경남':'경상남도','제주':'제주특별자치도','충청북':'충청북도','충청남':'충청남도','전라북':'전북특별자치도','전라남':'전라남도','경상북':'경상북도','경상남':'경상남도'};
+const sidoBase=t=>t.replace(/(특별자치시|특별자치도|특별시|광역시|시|도)$/,'');
+async function fixAddr(addr){
+  const A=await loadAdmin();if(!A||!addr)return addr;
+  let toks=addr.replace(/\(/g,' (').replace(/\s+/g,' ').trim().split(' ');
+  let sido=null,si=-1,sg=null,gi=-1,gn=1;
+  // 1) 시도
+  for(let i=0;i<Math.min(2,toks.length);i++){const b=sidoBase(toks[i]);if(b.length<2)continue;
+    const hit=SIDO_ALIAS[b]?{name:SIDO_ALIAS[b]}:closest(b,Object.keys(SIDO_ALIAS));if(hit){sido=SIDO_ALIAS[hit.name]||hit.name;si=i;break}}
+  // 2) 시군구 (두 낱말짜리 '수원시 팔달구'도)
+  const allSg=[];for(const [sd,g] of Object.entries(A))for(const k of Object.keys(g))allSg.push([sd,k]);
+  const cand=sido?Object.keys(A[sido]||{}):allSg.map(x=>x[1]);
+  for(let i=si+1;i<Math.min(si+4,toks.length);i++){
+    for(const n of [2,1]){if(i+n>toks.length)continue;const w=toks.slice(i,i+n).join(' ');if(!/[가-힣]{1,}(시|군|구)$/.test(w))continue;
+      const pool=cand.filter(c=>c.split(' ').length===n);const hit=pool.includes(w)?{name:w}:closest(w,pool);
+      if(hit){sg=hit.name;gi=i;gn=n;break}}
+    if(sg)break}
+  if(sg&&!sido){const owners=allSg.filter(x=>x[1]===sg);if(owners.length===1)sido=owners[0][0]}
+  // 시도를 시군구로 알아냈다면, 그 앞의 잘못 읽힌 시도 글자(예: 석룰시)는 지운다
+  if(sg&&si<0&&gi>0&&/(시|도)$/.test(toks[gi-1])&&toks[gi-1].length<=4){toks.splice(gi-1,1);gi--}
+  // 3) 읍면동 (괄호 안 '(신성동)'도)
+  if(sido&&sg){const ums=A[sido]?.[sg]||[];
+    toks=toks.map((t,i)=>{if(i<=gi+gn-1)return t;const m=t.match(/^(\(?)([가-힣0-9]{1,6}(동|읍|면|가))(\)?.*)$/);if(!m)return t;
+      if(ums.includes(m[2]))return t;const hit=closest(m[2],ums);return hit?m[1]+hit.name+m[4]:t})}
+  // 다시 붙이기: 시도·시군구는 바른 이름으로
+  const out=[];if(sido)out.push(sido);
+  toks.forEach((t,i)=>{if(i===si)return;if(i===gi){out.push(sg);return}if(gi>=0&&i>gi&&i<gi+gn)return;out.push(t)});
+  return out.join(' ').replace(/ \(/g,'(');
+}
+
 /* ---------- 자동 업데이트 ---------- */
 let swReg=null,reloading=false;
 const showUpd=()=>{if(navigator.serviceWorker.controller)$('#updBar').classList.remove('hide')};

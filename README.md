@@ -12,3 +12,6 @@
 
 ## 다른 분께 알려 주기
 설치 안내 페이지: https://juseung-lee.github.io/chagyebu/install.html (QR 코드: `qr.png`)
+
+## 주소 바로잡기 데이터
+`addr/admin.json`: 전국 시도·시군구·읍면동 이름 목록. 행정안전부 법정동코드 공개 자료를 정리한 [cronozen-region-codes](https://www.npmjs.com/package/cronozen-region-codes) (Apache-2.0)에서 이름만 뽑아 만들었습니다.
