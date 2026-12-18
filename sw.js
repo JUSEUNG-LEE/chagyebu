@@ -1,7 +1,7 @@
 /* 차계부 서비스 워커
    새 버전을 올릴 때는 아래 VERSION 숫자만 올리면 됩니다 (예: 1.1.0 → 1.1.1).
    휴대폰은 앱을 열 때 이 파일이 바뀐 것을 알아채고 새 버전을 받아, 화면 위쪽에 "새 버전이 있어요"를 띄웁니다. */
-const VERSION='1.5.5';
+const VERSION='1.5.6';
 const APP='chagyebu-app-'+VERSION;
 const OCR='chagyebu-ocr-7';   // 글자 읽기 도구는 크기가 커서 따로 보관 (앱 업데이트 때 다시 받지 않음)
 const SHELL=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png','./addr/admin.json'];

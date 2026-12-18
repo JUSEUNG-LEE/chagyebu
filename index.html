@@ -1101,10 +1101,20 @@ async function fixAddr(addr){
   if(sido&&sg){const ums=A[sido]?.[sg]||[];
     toks=toks.map((t,i)=>{if(i<=gi+gn-1)return t;const m=t.match(/^(\(?)([가-힣0-9]{1,6}(동|읍|면|가))(\)?.*)$/);if(!m)return t;
       if(ums.includes(m[2]))return t;const hit=closest(m[2],ums);return hit?m[1]+hit.name+m[4]:t})}
+  // 괄호 안 동 이름이 뒤에 잡글자와 함께 잘못 읽힌 경우: '(신쟁를 는' → '(신정동)'
+  let tail=null;
+  if(sido&&sg){const ums=A[sido]?.[sg]||[];const pi=toks.findIndex((t,i)=>i>gi&&t.startsWith('('));
+    if(pi>=0){const raw=toks.slice(pi).join(' ').replace(/^\(/,'');const w=(raw.match(/^[가-힣]+/)||[''])[0];
+      if(w&&!ums.includes(w.replace(/\).*$/,''))){const bases=ums.map(u=>[u,u.replace(/(동|읍|면|가)$/,'')]);let best=null,bd=1e9,sec=1e9;
+        for(let k=1;k<=Math.min(4,w.length);k++){const jw=JA(w.slice(0,k));for(const [u,b] of bases){if(!b)continue;const d=lev(jw,JA(b));if(d<bd||(d===bd&&best!==u)){if(d<bd){sec=bd;bd=d;best=u}else sec=Math.min(sec,d)}else if(d<sec&&best!==u)sec=d}}
+        const lim=Math.max(1,Math.floor(JA(best?.replace(/(동|읍|면|가)$/,'')||'').length*0.3));
+        if(best&&bd<=lim&&bd<sec){const after=raw.includes(')')?raw.slice(raw.indexOf(')')+1).trim():'';tail='('+best+')'+(after?' '+after:'');toks=toks.slice(0,pi)}}}}
   // 다시 붙이기: 시도·시군구는 바른 이름으로
   const out=[];if(sido)out.push(sido);
   toks.forEach((t,i)=>{if(i===si)return;if(i===gi){out.push(sg);return}if(gi>=0&&i>gi&&i<gi+gn)return;out.push(t)});
-  return out.join(' ').replace(/ \(/g,'(');
+  if(tail)out.push(tail);
+  let r=out.join(' ').replace(/ \(/g,'(');if((r.match(/\(/g)||[]).length>(r.match(/\)/g)||[]).length)r+=')';
+  return r;
 }
 
 /* ---------- 자동 업데이트 ---------- */
