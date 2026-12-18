@@ -1103,7 +1103,10 @@ async function fixAddr(addr){
 
 /* ---------- 자동 업데이트 ---------- */
 let swReg=null,reloading=false;
-const showUpd=()=>{if(navigator.serviceWorker.controller)$('#updBar').classList.remove('hide')};
+// 새 버전을 받으면: 기록을 쓰는 중이 아니면 바로 바꾸고, 쓰는 중이면 위에 알려 준다
+const busy=()=>document.querySelector('.sheet.on,.crop.on,.pick.on');
+const applyUpd=()=>{const w=swReg?.waiting;if(w)w.postMessage('skip')};
+const showUpd=()=>{if(!navigator.serviceWorker.controller)return;if(!busy())applyUpd();else{$('#updBar').classList.remove('hide');const t=setInterval(()=>{if(!busy()){clearInterval(t);applyUpd()}},2000)}};
 function watchSW(reg){swReg=reg;
   if(reg.waiting)showUpd();
   reg.addEventListener('updatefound',()=>{const w=reg.installing;w?.addEventListener('statechange',()=>{if(w.state==='installed')showUpd()})});
