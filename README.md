@@ -2,7 +2,7 @@
 
 휴대폰에 설치해 쓰는 자동차 가계부입니다. 모든 기록과 사진은 **휴대폰 안에만** 저장되고, 이 저장소에는 앱 프로그램만 있습니다. 요금이 드는 서비스는 쓰지 않습니다.
 
-- 사진 글자 읽기: [Tesseract.js](https://github.com/naptha/tesseract.js) (Apache-2.0)를 `ocr/` 폴더에 함께 넣어 휴대폰 안에서 실행합니다.
+- 사진 글자 읽기: [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) PP-OCRv5 한국어 모델(Apache-2.0)을 [ONNX Runtime Web](https://github.com/microsoft/onnxruntime)(MIT)으로 `ocr/` 폴더에서 휴대폰 안에서 실행합니다. 모델 파일 출처: npm `pdfmarkdown-ppocrv5-models`(글자 줄 찾기), `@deepailab/ocr-recognizer-ko`(한국어 글자 읽기).
 - 호스팅: GitHub Pages (무료)
 
 ## 새 버전 올리는 법

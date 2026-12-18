@@ -218,7 +218,7 @@ form[data-t=odo] .t-money{display:none}
     <div class="actions"><button class="btn" type="button" id="btnAddCar">차량 추가</button></div>
     <h2>사진 자동 인식</h2>
     <p class="note">영수증과 계기판 사진의 글자를 이 휴대폰 안에서 읽어 칸을 미리 채웁니다. 사진은 밖으로 보내지 않고, 요금도 들지 않습니다. 읽은 숫자는 틀릴 수 있으니 저장하기 전에 꼭 확인해 주세요.</p>
-    <p class="note">처음 한 번은 글자 읽기 도구(약 9MB)를 내려받습니다. 와이파이에서 아래 버튼을 한 번 눌러 두면, 그 뒤로는 인터넷 없이도 됩니다.</p>
+    <p class="note">처음 한 번은 글자 읽기 도구(약 30MB)를 내려받습니다. 와이파이에서 아래 버튼을 한 번 눌러 두면, 그 뒤로는 인터넷 없이도 됩니다.</p>
     <p class="note">상태: <span id="ocrSt">아직 받지 않음</span></p>
     <div class="actions"><button class="btn" type="button" id="ocrPre">글자 읽기 도구 미리 받기</button></div>
     <h2>데이터 보관</h2>
@@ -621,7 +621,7 @@ async function readOdo(blob,file){
   try{const sig=aiStart('계기판 숫자를 읽는 중입니다… (10~30초)');
     let lcd=[];if(odoSrc){try{lcd=await lcdNumbers(odoSrc)}catch(e){}}
     if(sig.aborted)throw{code:'cancelled'};
-    const txt=await ocrText(blob,sig);
+    const txt=await ocrText(file||blob,sig,blob);window._ocr=txt;$("#aiRaw")?.classList.remove("hide");
     if(!$('#frm'))return false;
     let o=pickOdo(lcd,parseOdo(txt,last),last);
     if(!o&&odoSrc)o=await odoByBox();
@@ -635,10 +635,10 @@ async function odoByBox(){
   const box=await openCrop(src);if(!box||!$('#frm')){showOdo(null,last);return null}
   const sig=aiStart('고른 부분을 읽는 중입니다…');
   try{const lcd=await lcdNumbers(src,box);let ov=null;
-    try{const w=await ocrWorker();await w.setParameters({tessedit_char_whitelist:'0123456789',tessedit_pageseg_mode:'6'});
-      const k=Math.min(4,1000/box.w),cv=document.createElement('canvas');cv.width=Math.round(box.w*k);cv.height=Math.round(box.h*k);cv.getContext('2d').drawImage(src,box.x,box.y,box.w,box.h,0,0,cv.width,cv.height);
-      const r=await w.recognize(cv);const ns=(r.data.text.match(/\d{2,7}/g)||[]).sort((a,b)=>b.length-a.length);ov=ns.length?+ns[0]:null}
-    catch(e){}finally{try{const w=await ocrP;await w?.setParameters({tessedit_char_whitelist:'',tessedit_pageseg_mode:'3'})}catch(e){}}
+    try{const k=Math.min(4,1600/Math.max(box.w,box.h)),cv=document.createElement('canvas');cv.width=Math.round(box.w*k);cv.height=Math.round(box.h*k);cv.getContext('2d').drawImage(src,box.x,box.y,box.w,box.h,0,0,cv.width,cv.height);
+      const stop=new Promise((_,rej)=>sig.addEventListener('abort',()=>rej({code:'cancelled'}),{once:true}));
+      const t=(await ppRead(cv,stop)).replace(/(\d)[,.\s](?=\d{3}\b)/g,'$1');const ns=(t.match(/\d{2,7}/g)||[]).sort((a,b)=>b.length-a.length);ov=ns.length?+ns[0]:null}
+    catch(e){}
     if(sig.aborted||!$('#frm'))return null;
     const long=lcd.filter(c=>c.len>=2).sort((a,b)=>b.len-a.len||b.h-a.h);
     let o=last>0?pickOdo(lcd,ov,last):null;
@@ -767,78 +767,75 @@ const localProf={set:async v=>{askPersist();await idbDo('kv','readwrite',s=>s.pu
 const localRecs={doc:id=>({set:async v=>{askPersist();await idbDo('recs','readwrite',s=>s.put(v,id));emitRecs()},delete:async()=>{await idbDo('recs','readwrite',s=>s.delete(id));emitRecs()}}),onSnapshot(cb){recL=cb;emitRecs();return()=>{}}};
 const localAssets={upload:async b=>{const id='p'+uid();await idbDo('photos','readwrite',s=>s.put(b,id));return{id}},delete:id=>idbDo('photos','readwrite',s=>s.delete(id))};
 
-/* ---------- 사진 글자 읽기 (휴대폰 안에서, 무료: Tesseract.js) ---------- */
+/* ---------- 사진 글자 읽기 (휴대폰 안에서, 무료: PaddleOCR 한국어 + ONNX Runtime Web) ---------- */
 const toB64=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=()=>rej(r.error);r.readAsDataURL(b)});
 let ocrP=null,ocrProg=null;
+async function getBuf(url,onp){const r=await fetch(url);if(!r.ok)throw new Error(url);const n=+r.headers.get('content-length')||0;
+  if(!r.body||!n){const b=await r.arrayBuffer();onp(b.byteLength);return b}
+  const rd=r.body.getReader(),parts=[];let got=0;for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;onp(value.length)}
+  const out=new Uint8Array(got);let o=0;for(const p of parts){out.set(p,o);o+=p.length}return out.buffer}
 function ocrWorker(){
   if(!ocrP)ocrP=(async()=>{
-    if(!window.Tesseract)await new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='ocr/tesseract.min.js';sc.onload=res;sc.onerror=()=>rej({code:'ocr_load'});document.head.appendChild(sc)});
     const base=new URL('ocr/',location.href).href;
-    try{const w=await Tesseract.createWorker('kor+eng',1,{workerPath:base+'worker.min.js',corePath:base+'core',langPath:base+'lang',gzip:true,logger:m=>ocrProg?.(m)});LS.set('ocrReady','1');return w}
-    catch(e){throw{code:'ocr_load'}}
+    if(!window.ort)await new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=base+'ort.wasm.min.js';sc.onload=res;sc.onerror=()=>rej({code:'ocr_load'});document.head.appendChild(sc)});
+    try{const TOTAL=33.3e6;let got=0;const onp=n=>{got+=n;ocrProg?.({status:'loading',progress:Math.min(1,got/TOTAL)})};
+      const [wasm,det,rec,dict]=await Promise.all([getBuf(base+'ort-wasm-simd-threaded.wasm',onp),getBuf(base+'det.ort',onp),getBuf(base+'rec_ko.onnx',onp),fetch(base+'ko_dict.txt').then(r=>r.text())]);
+      ort.env.wasm.wasmPaths=base;ort.env.wasm.wasmBinary=wasm;ort.env.wasm.numThreads=1;ort.env.wasm.proxy=false;
+      const o={executionProviders:['wasm'],graphOptimizationLevel:'all'};
+      const s={det:await ort.InferenceSession.create(new Uint8Array(det),o),rec:await ort.InferenceSession.create(new Uint8Array(rec),o)};
+      const ch=dict.split('\n');if(ch[ch.length-1]==='')ch[ch.length-1]=' ';s.chars=['',...ch];
+      LS.set('ocrReady2','1');return s}
+    catch(e){console.error(e);throw{code:'ocr_load'}}
   })().catch(e=>{ocrP=null;throw e});
   return ocrP;
 }
-/* 글자가 잘 보이도록: 흑백 + 대비 늘리기 */
-async function ocrPrep(blob){
-  try{const bm=await createImageBitmap(blob);
-    // 종이(밝은 부분)만 남기기: 어두운 바닥·배경은 하얗게 지우고 종이 부분만 잘라낸다
-    let R={x:0,y:0,w:bm.width,h:bm.height},bg=null,ss=1,lw=0,lh=0;
-    try{ss=Math.min(1,400/Math.max(bm.width,bm.height));const a=grayOf(bm,0,0,bm.width,bm.height,bm.width*ss,bm.height*ss),t=otsu(a.g);lw=a.w;lh=a.h;
-      const m=new Uint8Array(a.g.length);for(let i=0;i<m.length;i++)m[i]=a.g[i]>t?1:0;
-      const big=blobs(m,a.w,a.h,true).sort((p,q)=>q.area-p.area)[0];
-      if(big&&big.area>a.w*a.h*0.12&&big.area<a.w*a.h*0.92){
-        const paper=new Uint8Array(m.length);for(const j of big.px)paper[j]=1;
-        // 가장자리에서 종이가 아닌 곳을 따라가며 배경 표시 (종이 안 글자 구멍은 배경이 아님)
-        bg=new Uint8Array(m.length);const st=[];
-        for(let x=0;x<a.w;x++)for(const y of [0,a.h-1]){const j=y*a.w+x;if(!paper[j]&&!bg[j]){bg[j]=1;st.push(j)}}
-        for(let y=0;y<a.h;y++)for(const x of [0,a.w-1]){const j=y*a.w+x;if(!paper[j]&&!bg[j]){bg[j]=1;st.push(j)}}
-        while(st.length){const j=st.pop(),x=j%a.w,y=(j/a.w)|0;for(const k of [x>0?j-1:-1,x<a.w-1?j+1:-1,y>0?j-a.w:-1,y<a.h-1?j+a.w:-1])if(k>=0&&!paper[k]&&!bg[k]){bg[k]=1;st.push(k)}}
-        // 종이 테두리를 2칸 넓게
-        const bg2=bg.slice();for(let y=0;y<a.h;y++)for(let x=0;x<a.w;x++){if(!bg[y*a.w+x])for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const xx=x+dx,yy=y+dy;if(xx>=0&&yy>=0&&xx<a.w&&yy<a.h)bg2[yy*a.w+xx]=0}}
-        bg=bg2;
-        const mx=(big.x1-big.x0)*0.02,my=(big.y1-big.y0)*0.02;
-        const x0=Math.max(0,big.x0-mx)/ss,y0=Math.max(0,big.y0-my)/ss,x1=Math.min(a.w,big.x1+mx)/ss,y1=Math.min(a.h,big.y1+my)/ss;R={x:x0,y:y0,w:x1-x0,h:y1-y0}}}catch(e){bg=null}
-    const M=Math.max(R.w,R.h),s=M<2000?Math.min(2,3200/M):Math.min(1,2400/M);const cv=document.createElement('canvas');cv.width=Math.round(R.w*s);cv.height=Math.round(R.h*s);
-    const x=cv.getContext('2d');x.drawImage(bm,R.x,R.y,R.w,R.h,0,0,cv.width,cv.height);const im=x.getImageData(0,0,cv.width,cv.height),d=im.data;
-    if(bg)for(let y=0;y<cv.height;y++){const ly=Math.min(lh-1,Math.floor((R.y+y/s)*ss));for(let xx=0;xx<cv.width;xx++){const lx=Math.min(lw-1,Math.floor((R.x+xx/s)*ss));if(bg[ly*lw+lx]){const i=(y*cv.width+xx)*4;d[i]=d[i+1]=d[i+2]=255}}}
-    let lo=255,hi=0;for(let i=0;i<d.length;i+=16){const g=.299*d[i]+.587*d[i+1]+.114*d[i+2];if(g<lo)lo=g;if(g>hi)hi=g}
-    const k=255/Math.max(1,hi-lo);for(let i=0;i<d.length;i+=4){const g=(.299*d[i]+.587*d[i+1]+.114*d[i+2]-lo)*k;d[i]=d[i+1]=d[i+2]=g<0?0:g>255?255:g}
-    x.putImageData(im,0,0);return cv}catch(e){return null}
-}
+/* 글자 줄 찾기(det) → 줄마다 잘라 읽기(rec) → 위에서 아래로 줄 맞추기 */
+async function ppRead(src,stop,LIM=1600){
+  const s=await Promise.race([ocrWorker(),stop]);
+  const W=src.width,H=src.height,k=Math.min(1,LIM/Math.max(W,H)),nw=Math.max(32,Math.round(W*k/32)*32),nh=Math.max(32,Math.round(H*k/32)*32);
+  const cv=document.createElement('canvas');cv.width=nw;cv.height=nh;const cx=cv.getContext('2d',{willReadFrequently:true});cx.drawImage(src,0,0,nw,nh);
+  const d=cx.getImageData(0,0,nw,nh).data,N=nw*nh,x=new Float32Array(3*N);
+  const M=[0.485,0.456,0.406],S=[0.229,0.224,0.225];
+  for(let i=0;i<N;i++){const r=d[i*4],g=d[i*4+1],b=d[i*4+2];x[i]=(b/255-M[0])/S[0];x[N+i]=(g/255-M[1])/S[1];x[2*N+i]=(r/255-M[2])/S[2]}
+  const dout=await Promise.race([s.det.run({x:new ort.Tensor('float32',x,[1,3,nh,nw])}),stop]);const P=Object.values(dout)[0].data;
+  const m=new Uint8Array(N);for(let i=0;i<N;i++)m[i]=P[i]>0.3?1:0;
+  const sx=W/nw,sy=H/nh,boxes=[];
+  for(const c of blobs(m,nw,nh,true)){if(c.area<10)continue;let sc=0,mx=0,my=0;for(const j of c.px){sc+=P[j];mx+=j%nw;my+=(j/nw)|0}
+    if(sc/c.area<0.6)continue;mx/=c.area;my/=c.area;
+    let xx=0,yy=0,xy=0;for(const j of c.px){const u=j%nw-mx,v=((j/nw)|0)-my;xx+=u*u;yy+=v*v;xy+=u*v}
+    let a=0.5*Math.atan2(2*xy,xx-yy);let e1=[Math.cos(a),Math.sin(a)];if(e1[0]<0)e1=[-e1[0],-e1[1]];const e2=[-e1[1],e1[0]];
+    let u0=1e9,u1=-1e9,v0=1e9,v1=-1e9;for(const j of c.px){const u=(j%nw-mx)*e1[0]+(((j/nw)|0)-my)*e1[1],v=(j%nw-mx)*e2[0]+(((j/nw)|0)-my)*e2[1];if(u<u0)u0=u;if(u>u1)u1=u;if(v<v0)v0=v;if(v>v1)v1=v}
+    u0-=.5;u1+=.5;v0-=.5;v1+=.5;const bw=u1-u0,bh=v1-v0;if(Math.min(bw,bh)<3)continue;const dd=bw*bh*1.5/(2*(bw+bh));u0-=dd;u1+=dd;v0-=dd;v1+=dd;
+    const pt=(u,v)=>[(mx+.5+u*e1[0]+v*e2[0])*sx,(my+.5+u*e1[1]+v*e2[1])*sy];
+    boxes.push({tl:pt(u0,v0),tr:pt(u1,v0),bl:pt(u0,v1)})}
+  const ch=s.chars,out=[];
+  for(const b of boxes){
+    const ux=b.tr[0]-b.tl[0],uy=b.tr[1]-b.tl[1],vx=b.bl[0]-b.tl[0],vy=b.bl[1]-b.tl[1],bw=Math.hypot(ux,uy),bh=Math.hypot(vx,vy);
+    const t=await recBox(s,src,b.tl,[ux/bw,uy/bw],[vx/bh,vy/bh],bw,bh,stop);if(t.trim())out.push({...b,bw,bh,text:t});await tick()}
+  return groupLines(out)}
+async function recBox(s,src,tl,e1,e2,bw,bh,stop){
+  const Hc=48,k=Hc/bh,Wc=Math.max(16,Math.min(2400,Math.round(bw*k)));
+  const cv=document.createElement('canvas');cv.width=Wc;cv.height=Hc;const c=cv.getContext('2d',{willReadFrequently:true});c.fillStyle='#fff';c.fillRect(0,0,Wc,Hc);
+  const a=k*e1[0],cc=k*e1[1],b=k*e2[0],dd=k*e2[1];c.setTransform(a,b,cc,dd,-(a*tl[0]+cc*tl[1]),-(b*tl[0]+dd*tl[1]));c.imageSmoothingQuality='high';c.drawImage(src,0,0);
+  const d=c.getImageData(0,0,Wc,Hc).data,N=Wc*Hc,x=new Float32Array(3*N);
+  for(let i=0;i<N;i++){x[i]=d[i*4+2]/127.5-1;x[N+i]=d[i*4+1]/127.5-1;x[2*N+i]=d[i*4]/127.5-1}
+  const o=Object.values(await Promise.race([s.rec.run({x:new ort.Tensor('float32',x,[1,3,Hc,Wc])}),stop]))[0];const [,T,C]=o.dims,p=o.data;
+  let txt='',prev=0;for(let t=0;t<T;t++){let bi=0,bv=-1e9;for(let j=0;j<C;j++){const v=p[t*C+j];if(v>bv){bv=v;bi=j}}if(bi!==prev&&bi!==0)txt+=s.chars[bi]||'';prev=bi}
+  return txt}
+function groupLines(bs){
+  const angs=bs.filter(b=>b.bw>2*b.bh).map(b=>Math.atan2(b.tr[1]-b.tl[1],b.tr[0]-b.tl[0])).sort((p,q)=>p-q);
+  const a=angs.length?angs[angs.length>>1]:0,ca=Math.cos(a),sa=Math.sin(a);
+  const R=bs.map(b=>{const ys=[b.tl,b.tr,b.bl].map(p=>-p[0]*sa+p[1]*ca),x=b.tl[0]*ca+b.tl[1]*sa;const y0=Math.min(...ys),y1=Math.max(...ys);return {cy:(y0+y1)/2,h:Math.abs(y1-y0)||1,x,text:b.text}}).sort((p,q)=>p.cy-q.cy);
+  const lines=[];for(const r of R){const L=lines[lines.length-1];if(L&&Math.abs(L.cy-r.cy)<r.h*0.5)L.items.push(r);else lines.push({cy:r.cy,items:[r]})}
+  return lines.map(L=>L.items.sort((p,q)=>p.x-q.x).map(r=>r.text).join(' ')).join('\n')}
 async function ocrText(blob,signal,alt){
   const msg=$('#aiMsg')?.textContent||'';
-  ocrProg=m=>{const el=$('#aiMsg');if(!el)return;if(/load|initializ/.test(m.status)&&!LS.get('ocrReady'))el.textContent='처음 한 번 글자 읽기 도구를 받는 중입니다… '+Math.round((m.progress||0)*100)+'%';else if(m.status==='recognizing text')el.textContent=msg.replace(/….*/,'… ')+Math.round((m.progress||0)*100)+'%'};
+  ocrProg=m=>{const el=$('#aiMsg');if(el&&m.status==='loading')el.textContent='처음 한 번 글자 읽기 도구를 받는 중입니다… '+Math.round((m.progress||0)*100)+'%'};
   const stop=new Promise((_,rej)=>signal?.addEventListener('abort',()=>rej({code:'cancelled'}),{once:true}));
-  try{const w=await Promise.race([ocrWorker(),stop]);const img=await ocrPrep(blob)||(alt&&await ocrPrep(alt))||alt||blob;
-    const r=await Promise.race([w.recognize(img,{},{text:true,blocks:true}),stop]);
-    let text=r?.data?.text||'';
-    try{text=await refocus(w,img,r.data,stop)||text}catch(e){if(e?.code==='cancelled')throw e}
-    return text}
-  catch(e){if(e?.code==='cancelled'&&ocrP){const p=ocrP;ocrP=null;p.then(w=>w.terminate()).catch(()=>{})}throw e}
+  try{await Promise.race([ocrWorker(),stop]);const el=$('#aiMsg');if(el)el.textContent=msg;
+    let bm=null;try{bm=await createImageBitmap(blob)}catch(e){bm=alt?await createImageBitmap(alt):null}if(!bm)throw{code:'ocr_img'};
+    return await ppRead(bm,stop)}
   finally{ocrProg=null}
-}
-/* 금액·날짜처럼 중요한 칸은 그 부분만 크게 잘라 숫자만 다시 읽기 */
-const KEYLBL=/휘\s*[발밭빌]\s*유|보\s*통|고\s*급|경\s*유|LPG|보험료|결\s*제\s*금\s*액|승\s*인\s*금\s*액|합\s*계|차\s*량\s*가\s*격|탁\s*송\s*료|할\s*인|판\s*매\s*금\s*액|단\s*가|수\s*량/;
-async function refocus(w,img,data,stop){
-  if(!(img instanceof HTMLCanvasElement)||!data?.blocks)return null;
-  const lines=[];for(const b of data.blocks)for(const p of b.paragraphs||[])for(const l of p.lines||[])lines.push(l);
-  let n=0,changed=false;
-  for(const l of lines){if(n>=8||!KEYLBL.test(l.text||''))continue;const ws=l.words||[];
-    for(let i=0;i<ws.length&&n<8;i++){if(!KEYLBL.test(ws[i].text)&&!(i+1<ws.length&&KEYLBL.test(ws[i].text+ws[i+1].text)))continue;
-      // 라벨 다음의 숫자 덩어리(다음 한글 라벨 전까지)
-      let k=i+1;while(k<ws.length&&KEYLBL.test(ws[i].text+(ws[k]?.text||''))&&!/\d/.test(ws[k].text))k++;
-      const grp=[];for(let q=k;q<ws.length;q++){const t=ws[q].text;if(/[가-힣]{2,}/.test(t)&&!/^원/.test(t))break;if(/^[:：.\-_|=、,]+$/.test(t))continue;grp.push(ws[q]);if(grp.length>=3)break}
-      if(!grp.length||!grp.some(g=>/\d/.test(g.text)))continue;
-      const x0=Math.min(...grp.map(g=>g.bbox.x0)),y0=Math.min(...grp.map(g=>g.bbox.y0)),x1=Math.max(...grp.map(g=>g.bbox.x1)),y1=Math.max(...grp.map(g=>g.bbox.y1));
-      const ph=(y1-y0)*0.25,pw=(y1-y0)*0.4,sx=Math.max(0,x0-pw),sy=Math.max(0,y0-ph),sw=Math.min(img.width-sx,x1-x0+2*pw),sh=Math.min(img.height-sy,y1-y0+2*ph);
-      const k2=Math.min(5,90/sh),cv=document.createElement('canvas');cv.width=Math.round(sw*k2);cv.height=Math.round(sh*k2);
-      const cx=cv.getContext('2d');cx.imageSmoothingQuality='high';cx.drawImage(img,sx,sy,sw,sh,0,0,cv.width,cv.height);
-      await w.setParameters({tessedit_char_whitelist:'0123456789,.',tessedit_pageseg_mode:'7'});
-      let t='';try{t=(await Promise.race([w.recognize(cv),stop])).data.text.trim()}finally{await w.setParameters({tessedit_char_whitelist:'',tessedit_pageseg_mode:'3'})}
-      n++;if(/\d/.test(t)){const orig=grp.map(g=>g.text).join(' ');const lt=l.text.replace(/\n$/,'');if(lt.includes(orig)){l.extra=lt.replace(orig,t);changed=true}}
-      i=k+grp.length-1}}
-  return changed?lines.map(l=>l.text.replace(/\n$/,'')+(l.extra?'\n'+l.extra:'')).join('\n'):null;
 }
 /* 숫자 정리: 52, 000 → 52000 / 흔한 오인식(O→0, l→1) 보정 */
 const nfix=t=>t.normalize('NFKC').replace(/(\d)[oOㅇ](?=[\d,.])/g,'$10').replace(/(\d)[lI|](?=\d)/g,'$11').replace(/(\d)\s*,\s*(\d{3})(?!\d)/g,'$1,$2');
@@ -952,7 +949,7 @@ function parseReceipt(raw){
   const stLn=LN.find(x=>/주유소|충전소/.test(x)&&/[가-힣]{2}/.test(x)&&!/주소|사업자|대표|TEL|전화/.test(x));
   const topLn=LN.slice(0,4).find(x=>!/상\s*품|단\s*가|수\s*량|주\s*유\s*기/.test(x)&&/\(주\)|㈜|주식회사|오일|에너지|칼텍스|주유|충전/.test(x)&&/[가-힣]{2}/.test(x));
   const strip=v=>v&&v.replace(/^[^가-힣A-Za-z]*\(?[주추쥬]\)|\(주\)|㈜|주식회사/g,'').replace(/\[.*?\]/g,'').replace(/\s+/g,' ').trim();
-  for(const c of [stLn&&strip(clean(stLn).replace(/\(\s*[가-힣]{2,4}\s*\)\s*$/,'')),lblLn&&clean(lblLn),topLn&&strip(clean(topLn)),nameLn&&strip(clean(nameLn))])if(c&&/[가-힣]{2}/.test(c)&&c.length<=40){j.vendor=c;break}
+  for(const c of [stLn&&strip(clean(stLn.replace(/\s*[(\[{（]?\s*[가-힣]{2,4}\s*[)\]}）]\s*$/,'').replace(/(주유소|충전소)\s+[가-힣]{2,4}\s*$/,'$1'))),lblLn&&clean(lblLn),topLn&&strip(clean(topLn)),nameLn&&strip(clean(nameLn))])if(c&&/[가-힣]{2}/.test(c)&&c.length<=40){j.vendor=c;break}
   // 주소
   const AD=/(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|충청|전북|전남|전라|경북|경남|경상|제주)/;
   let ai=L.findIndex(x=>/주\s*소/.test(x));if(ai<0)ai=L.findIndex(x=>/[가-힣]{2,}(구|군|시)\s+[가-힣0-9]+(로|길|동)/.test(x)&&!AD_.test(x));
@@ -1053,6 +1050,8 @@ async function lcdNumbers(src,R){
 function pickOdo(lcd,ocrV,last){
   const all=[...lcd.map(c=>c.v),...(ocrV?[ocrV]:[])].filter(v=>v>0&&v<2000000);
   if(last>0){const near=all.filter(v=>v>=last&&v<=last+30000);if(near.length)return Math.min(...near)}
+  // LCD 숫자 계산값과 글자 읽기 값이 거의 같으면(한두 글자 차이) LCD 계산값이 더 정확
+  if(ocrV){const os=String(ocrV);const sim=lcd.filter(c=>c.len>=5&&lev(String(c.v),os)<=2).sort((a,b)=>lev(String(a.v),os)-lev(String(b.v),os));if(sim.length)return sim[0].v}
   if(ocrV)return ocrV; // 'km'이 붙은 글자를 읽었으면 그 값 (커넥티드 디스플레이 등)
   const long=lcd.filter(c=>c.len>=4).sort((a,b)=>b.len-a.len||b.h-a.h);return long.length?long[0].v:null;
 }
@@ -1151,7 +1150,7 @@ if('serviceWorker' in navigator&&window.isSecureContext){
 
 /* ---------- 설정: 글자 읽기 도구, 백업 ---------- */
 function renderSet(){
-  $('#ocrSt').textContent=LS.get('ocrReady')?'받아 두었습니다. 인터넷 없이도 됩니다.':'아직 받지 않음';swVersion();
+  $('#ocrSt').textContent=LS.get('ocrReady2')?'받아 두었습니다. 인터넷 없이도 됩니다.':'아직 받지 않음';swVersion();
   navigator.storage?.persisted?.().then(p=>{$('#perSt').textContent=p?'이 휴대폰에 영구 저장으로 지정되어 있습니다.':'브라우저가 공간이 부족할 때 지울 수 있는 상태입니다. 홈 화면에 추가해 쓰고, 백업 파일을 가끔 내려받아 두세요.'}).catch(()=>{});
 }
 $('#ocrPre').onclick=async()=>{const btn=$('#ocrPre');btn.disabled=true;$('#ocrSt').textContent='받는 중… 잠시 기다려 주세요';ocrProg=m=>{$('#ocrSt').textContent='받는 중… '+Math.round((m.progress||0)*100)+'%'};
